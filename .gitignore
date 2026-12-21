@@ -1,0 +1,15 @@
+.publisher-data/
+pueblo-demo-data/
+.env
+.env.*
+*.sqlite3*
+__pycache__/
+.venv/
+*.py[cod]
+*.mp4
+*.mov
+client_secret*.json
+youtube.json
+build/
+dist/
+*.egg-info/

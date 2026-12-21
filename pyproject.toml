@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pueblo-raro-publisher"
+version = "0.1.0"
+description = "Approval-first publishing queue for short videos"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.29,<2"]
+oauth = ["google-auth-oauthlib>=1.2,<2"]
+
+[project.scripts]
+pueblo-publisher = "publisher.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["publisher*"]
