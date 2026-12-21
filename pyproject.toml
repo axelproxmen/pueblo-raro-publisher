@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pueblo-raro-publisher"
-version = "0.2.0"
+version = "0.3.0"
 description = "Approval-first publishing queue for short videos"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,6 +19,7 @@ instagram = ["boto3>=1.35,<2"]
 [project.scripts]
 pueblo-publisher = "publisher.__main__:main"
 pueblo-instagram = "publisher.instagram_cli:main"
+pueblo-facebook = "publisher.facebook_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["publisher*"]
