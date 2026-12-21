@@ -14,10 +14,12 @@ from .queue import Queue, QueueConflict, _SCHEMA, _ident, _iso, _now
 class InstagramQueue(Queue):
     """SQLite transitions with a time-of-publication gate and no late replays."""
 
+    db_name = "instagram.sqlite3"
+
     def __init__(self, root):
         root = Path(root)
         root.mkdir(parents=True, mode=0o700, exist_ok=True)
-        self.db_path = str(root / 'instagram.sqlite3')
+        self.db_path = str(root / self.db_name)
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA.replace("'scheduled','needs_review'", "'published','needs_review'"))
