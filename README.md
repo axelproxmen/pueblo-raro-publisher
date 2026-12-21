@@ -9,7 +9,8 @@ Prototipo de publicación con revisión humana: **MP4 validado → borrador → 
 | YouTube privado y programación pública via API oficial | Adaptador implementado; prueba real requiere OAuth, no probado contra tu cuenta |
 | MCP local | Lista y consulta la cola; no puede aprobar, publicar ni ver secretos |
 | Instalación como plugin remoto de ChatGPT | Pendiente de hospedaje HTTPS y OAuth para ChatGPT; no expongas el servidor local a internet |
-| Instagram y Facebook | Sin adaptador en v0.1; requieren los permisos de Meta |
+| Instagram | Adaptador de Reels v0.2, probado de forma simulada; requiere permisos de Meta y almacenamiento privado. Ver [Instagram](INSTAGRAM.md). |
+| Facebook | Sin adaptador; requiere permisos de página Meta |
 | TikTok | Manual en v0.1; Direct Post de una app pública requiere revisión y consentimiento del creador |
 
 ## Probar sin tocar redes
