@@ -8,6 +8,7 @@ import sys
 import time
 
 from .assets import default_data, TENANT, asset_path, file_id
+from .instagram import validate_caption
 from .queue import Queue, QueueConflict, _SCHEMA, _ident, _iso, _now
 
 
@@ -76,6 +77,7 @@ def run_one(q, root, tenant, provider, stager, *, now=None, pause=time.sleep):
         caption = job['title'] + ('\n\n' + job['description'] if job['description'] else '')
         if len(caption) > 2200:
             raise ValueError("La descripción supera 2.200 caracteres.")
+        validate_caption(caption)
         url = stager(path, tenant=tenant, asset_id=job['asset_id'])
         container_id = provider.prepare(url, caption=caption, account_id=job['channel_id'])
         q.checkpoint(tenant, job["id"], container_id=container_id)
@@ -156,8 +158,7 @@ def main():
                         time.sleep(12)
         elif a.action == 'draft':
             asset_path(root, tenant, a.asset_id)
-            if len(a.title) + len(a.description) + 2 > 2200:
-                cli.error("El título más la descripción debe tener hasta 2200 caracteres.")
+            validate_caption(a.title.strip() + ("\n\n" + a.description if a.description else ""))
             obj = q.create(tenant, asset_id=a.asset_id,title=a.title,description=a.description,
                            channel_id=a.account,publish_at=a.at)
         elif a.action == 'list':

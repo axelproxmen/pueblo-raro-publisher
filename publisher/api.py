@@ -70,6 +70,11 @@ def make_server(queue, root, tokens, port=8787, publisher_tokens=None):
                 return self.reply(404, {"error":"No encontrado."})
             platform = parts[2]
             q = by_platform[platform]
+            if method == "POST" and parts[3:] == ["results"] and platform in control.NETWORKS:
+                data = self.read_body()
+                if not isinstance(data, dict) or set(data) != {"job_ids"}:
+                    raise ValueError
+                return self.reply(200, q.results(tenant, data["job_ids"]))
             if method == "GET" and parts[3:] == ["jobs"]:
                 return self.reply(200, q.list(tenant))
             if method == "GET" and len(parts) == 5 and parts[3] == "jobs":

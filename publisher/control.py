@@ -13,7 +13,8 @@ from tempfile import NamedTemporaryFile
 from .assets import asset_path, file_id
 from .facebook_cli import FacebookQueue, validate_facebook
 from .instagram_cli import InstagramQueue
-from .queue import QueueConflict, _ident
+from .instagram import validate_caption
+from .queue import QueueConflict, _ident, _timestamp
 from .service import make_queue
 from .youtube import CHANNEL
 from .tiktok import InboxQueue
@@ -50,11 +51,14 @@ def prepare(root, tenant, platform, queue, entries):
             raise ValueError("El MP4 registrado cambió.")
         if platform == "youtube" and not CHANNEL.fullmatch(e.get("channel_id", "") if isinstance(e.get("channel_id"), str) else ""):
             raise ValueError("El ID de canal de YouTube no es válido.")
+        if platform == "youtube" and e.get("publish_at") is not None:
+            scheduled = datetime.fromisoformat(_timestamp(e["publish_at"]))
+            if scheduled.microsecond or scheduled <= datetime.now(timezone.utc) + timedelta(minutes=5):
+                raise ValueError("YouTube requiere segundos enteros y más de cinco minutos de margen.")
         if platform == "instagram":
             if not all(isinstance(e.get(k), str) for k in ("title", "description")):
                 raise ValueError("El título y la descripción deben ser texto.")
-            if len(e["title"] + ("\n\n" + e["description"] if e["description"] else "")) > 2200:
-                raise ValueError("La descripción del Reel supera 2200 caracteres.")
+            validate_caption(e["title"].strip() + ("\n\n" + e["description"] if e["description"] else ""))
         if platform == "facebook":
             validate_facebook(p)
     return queue.create_many(tenant, entries)
@@ -100,10 +104,18 @@ def preview(tenant, platform, queue, job_ids):
             lead = timedelta(minutes=5) if platform == "youtube" else timedelta(0)
             if datetime.fromisoformat(job["publish_at"]) <= current + lead:
                 raise QueueConflict("Un horario ya venció o no deja tiempo para subir el video.")
-        rows.append({k:job[k] for k in keys})
+        row = {k:job[k] for k in keys}
+        if platform in NETWORKS and job["publish_at"]:
+            local = datetime.fromisoformat(job["publish_at"]).astimezone(timezone(timedelta(hours=-3)))
+            row["publish_at_utc_minus_3"] = local.isoformat()
+        rows.append(row)
     digest = sha256(json.dumps([tenant,platform,rows], ensure_ascii=False,
                               sort_keys=True,separators=(",",":")).encode()).hexdigest()
     result = {"platform":platform,"review_id":digest,"jobs":rows}
+    if platform in ("instagram", "facebook"):
+        result["action"] = "La PC debe estar despierta, con conexión y el trabajador activo. Ventana de 15 minutos."
+    elif platform == "youtube":
+        result["action"] = "YouTube recibe el video privado. Solo los que tienen horario se programan."
     if platform == "tiktok_inbox":
         result["action"] = "Solo entrega al editor. El texto es local. Abrí la notificación para completar la publicación."
     return result

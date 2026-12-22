@@ -178,6 +178,55 @@ class BatchFlow(unittest.TestCase):
                         self.assertEqual(jobs[0]["remote_id"], result["remote_id"])
         asyncio.run(run())
 
+    def test_reject_before_creating_unusable_drafts(self):
+        queues = control.queues(self.root / "validation")
+        for platform, dest, text, minutes in [
+            ("instagram", "123", "#" * 31, 60),
+            ("instagram", "123", "@" * 21, 60),
+            ("youtube", "UC" + "A"*22, "test", 3),
+        ]:
+            start = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat(timespec="minutes")
+            rows = control.spaced_entries(self.ids, ["A","B"], ["ok",text], dest, start)
+            with self.assertRaises(ValueError):
+                control.prepare(self.root, "owner", platform, queues[platform], rows)
+            self.assertEqual(queues[platform].list("owner"), [])
+
+    def test_campaign_over_stdio(self):
+        root = self.root / "campaign"
+        assets = []
+        for i in range(15):
+            clip = self.root / f"campaign-{i}.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", self.root / "1.mp4",
+                            "-c", "copy", "-metadata", f"title=Clip {i}", clip], check=True, timeout=15)
+            assets.append(stage(root, "demo", clip))
+        async def run():
+            params = StdioServerParameters(command=sys.executable, args=["-m","publisher.bridge"],
+                env={"PUBLISHER_DATA":str(root), "PUBLISHER_TENANT":"demo"})
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    async def call(name, **args):
+                        reply = await session.call_tool(name, args)
+                        self.assertFalse(reply.isError, str(reply.content))
+                        return reply.structuredContent or json.loads(reply.content[0].text)
+                    args = dict(asset_ids=assets, titles=[f"Clip {i}" for i in range(15)], descriptions=["Test"]*15,
+                                start="2099-01-01T23:45-03:00",
+                                destinations={"youtube":"UC"+"A"*22, "instagram":"123","facebook":"456"})
+                    result = await call("prepare_campaign", **args)
+                    self.assertEqual(set(result), set(control.NETWORKS))
+                    jobs = {p: result[p]["job_ids"] for p in result}
+                    status = await call("campaign_status", jobs=jobs)
+                    for p in jobs:
+                        self.assertEqual([r["state"] for r in status[p]], ["draft"]*15)
+                        review = await call("preview_schedule", platform=p, job_ids=jobs[p])
+                        self.assertEqual(review["jobs"][1]["publish_at_utc_minus_3"], "2099-01-02T00:15:00-03:00")
+                    args["destinations"]["facebook"] = "789"
+                    again = await call("prepare_campaign", **args)
+                    self.assertEqual(again["youtube"]["state"], "unconfirmed")
+                    self.assertEqual(again["facebook"]["state"], "draft")
+                    self.assertEqual(len(make_queue(root).list("demo")), 15)
+        asyncio.run(run())
+
     def test_explicit_approval_bridge(self):
         root = self.root / "approval"
         asset = stage(root, "demo", self.root / "1.mp4")

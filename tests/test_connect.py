@@ -28,7 +28,7 @@ class LauncherTests(unittest.TestCase):
         self.prompt = stack.enter_context(patch.object(connect, "getpass", return_value="sk-demo"))
 
     def run_mode(self, flag):
-        with patch.object(sys, "argv", ["connect", flag]), patch.object(sys, "stdin", Mock()):
+        with patch.object(sys, "argv", ["connect", flag]), patch.object(sys, "stdin", Mock()), patch("builtins.print"):
             return connect.main()
 
     def test_automatic_drafts_only(self):

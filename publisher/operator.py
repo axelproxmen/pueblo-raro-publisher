@@ -15,6 +15,7 @@ from .instagram import InstagramPublisher
 from .instagram_cli import run_one as run_instagram
 from .service import provider_from_env, run_one as run_youtube
 from .youtube import CHANNEL
+from .verification import verify
 
 
 def detect(root, tenant, network):
@@ -60,6 +61,9 @@ def main():
     upload.add_argument("--count",type=int,required=True)
     check=sub.add_parser("check")
     check.add_argument("--verify",choices=control.DESTINATIONS,nargs="+")
+    inspect = sub.add_parser("verify-jobs", help="Consulta IDs remotos sin reenviar videos.")
+    inspect.add_argument("platform", choices=control.NETWORKS)
+    inspect.add_argument("ids", nargs="+")
     for action in ("preview", "approve"):
         review = sub.add_parser(action)
         review.add_argument("platform", choices=control.DESTINATIONS)
@@ -104,6 +108,16 @@ def main():
                 statuses[network].update(identity_verified=False,detail="La plataforma no confirmó la identidad configurada.")
         emit(statuses)
         return int(any(statuses[n].get("identity_verified") is False for n in a.verify or ()))
+    if a.action == "verify-jobs":
+        try:
+            queue = control.QUEUE_FACTORIES[a.platform](root)
+            results = verify(queue, tenant, a.platform, a.ids, lambda: detect(root, tenant, a.platform))
+        except Exception:
+            print("No se pudo verificar. Revisá los IDs, el perfil y la conexión de la cuenta.", file=sys.stderr)
+            return 1
+        emit(results)
+        return int(any(row.get("remote_state") not in ("scheduled", "private", "published", "reel_confirmed")
+                       for row in results))
     if a.action in ("preview", "approve"):
         queue = control.QUEUE_FACTORIES[a.platform](root)
         try:

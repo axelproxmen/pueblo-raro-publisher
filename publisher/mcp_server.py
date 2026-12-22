@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -17,7 +18,7 @@ MAX_RESPONSE = 1024 * 1024
 JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
 STRING_FIELDS = frozenset(
     ("id", "asset_id", "title", "description", "channel_id", "state",
-     "publish_at", "remote_id")
+     "publish_at", "remote_id", "verified_at", "remote_state", "verified_url")
 )
 
 
@@ -92,7 +93,7 @@ class PublisherApi:
             method="GET" if body is None else "POST",
         )
         try:
-            with self._opener.open(request, timeout=8) as response:
+            with self._opener.open(request, timeout=30 if suffix.endswith("/drafts") else 8) as response:
                 content = response.read(MAX_RESPONSE + 1)
         except HTTPError as exc:
             exc.close()
@@ -105,7 +106,9 @@ class PublisherApi:
             if exc.code == 400:
                 raise PublisherApiError("La solicitud o el MP4 no cumple los requisitos del destino.") from None
             raise PublisherApiError("El servidor no confirmó la operación. Consultá la cola antes de repetir.") from None
-        except (URLError, OSError, ValueError):
+        except (URLError, OSError, ValueError, HTTPException):
+            if body is not None:
+                raise PublisherApiError("Resultado incierto. Consultá la cola antes de repetir.") from None
             raise PublisherApiError("No pude conectar con el servidor del Publisher.") from None
         if len(content) > MAX_RESPONSE:
             raise PublisherApiError("La respuesta de la API es demasiado grande.")
@@ -179,6 +182,38 @@ def build_server(api: PublisherApi | None = None, *, enable_batch=False, enable_
         def list_platform_jobs(platform: str) -> list[dict]:
             """Enumera las publicaciones y borradores registrados en una red, sin modificarlos."""
             return [_job_summary(x) for x in service._get(section(platform)+"/jobs")]
+
+        @server.tool(annotations=writes)
+        def prepare_campaign(asset_ids: list[str], titles: list[str], descriptions: list[str],
+                             destinations: dict[str, str], start: str, interval_minutes: int = 30) -> dict:
+            """Crea borradores por red con el mismo orden y textos. destinations mapea youtube, instagram o facebook a su ID. Inicio ISO con zona. Revisá cada red por separado antes de aprobar."""
+            if not destinations or not destinations.keys() <= set(PLATFORMS):
+                raise PublisherApiError("Elegí YouTube, Instagram o Facebook.")
+            results = {}
+            for platform, destination in destinations.items():
+                try:
+                    rows = create_batch_drafts(platform, asset_ids, titles, descriptions,
+                                               destination, start, interval_minutes)
+                    results[platform] = {"state": "draft", "job_ids": [row["id"] for row in rows]}
+                except PublisherApiError as exc:
+                    results[platform] = {"state": "unconfirmed", "message": str(exc)}
+            return results
+
+        @server.tool(annotations=hints)
+        def campaign_status(jobs: dict[str, list[str]]) -> dict:
+            """Lee los últimos resultados guardados por red e ID local. No contacta cuentas. remote_state es la última verificación del operador."""
+            if not jobs or not jobs.keys() <= set(PLATFORMS):
+                raise PublisherApiError("Elegí YouTube, Instagram o Facebook.")
+            results = {}
+            for platform, ids in jobs.items():
+                if not 1 <= len(ids) <= 30 or not all(JOB_ID.fullmatch(i) for i in ids):
+                    raise PublisherApiError("Usá de 1 a 30 IDs locales por red.")
+                try:
+                    rows = service.request(section(platform)+"/results", {"job_ids": ids})
+                    results[platform] = [_job_summary(row) for row in rows]
+                except PublisherApiError as exc:
+                    results[platform] = {"error": str(exc)}
+            return results
 
         @server.tool(annotations=writes)
         def prepare_tiktok_inbox(asset_id: str, open_id: str, title: str, caption: str = "") -> dict:

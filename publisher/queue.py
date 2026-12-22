@@ -83,6 +83,13 @@ CREATE TABLE IF NOT EXISTS publisher_jobs (
 );
 CREATE INDEX IF NOT EXISTS publisher_jobs_by_tenant
     ON publisher_jobs(tenant, state, approved_at, created_at, id);
+CREATE TABLE IF NOT EXISTS publication_checks (
+    job_id TEXT PRIMARY KEY,
+    remote_id TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    remote_state TEXT NOT NULL,
+    verified_url TEXT
+);
 """
 
 
@@ -208,6 +215,33 @@ class Queue:
     def get(self, tenant: str, job_id: str) -> dict:
         with self._connect() as conn:
             return self._get(conn, tenant, job_id)
+
+    def results(self, tenant, job_ids):
+        if not isinstance(job_ids, list) or not 1 <= len(job_ids) <= 30:
+            raise ValueError("Se requieren entre 1 y 30 IDs.")
+        rows = []
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            for key in job_ids:
+                job = self._get(conn, tenant, key)
+                result = {k: job[k] for k in ("id", "title", "channel_id", "publish_at", "state", "remote_id")}
+                check = conn.execute("""SELECT verified_at, remote_state, verified_url
+                    FROM publication_checks WHERE job_id=? AND remote_id=?""", (key, job["remote_id"])).fetchone()
+                if check:
+                    result.update(dict(check))
+                rows.append(result)
+        return rows
+
+    def record_check(self, tenant, key, remote_id, started, state, url):
+        with self._write() as conn:
+            if not remote_id or self._get(conn, tenant, key)["remote_id"] != remote_id:
+                raise QueueConflict("El identificador remoto cambió.")
+            conn.execute("""INSERT INTO publication_checks
+                (job_id,remote_id,verified_at,remote_state,verified_url) VALUES (?,?,?,?,?)
+                ON CONFLICT(job_id) DO UPDATE SET remote_id=excluded.remote_id,
+                verified_at=excluded.verified_at, remote_state=excluded.remote_state,
+                verified_url=excluded.verified_url WHERE excluded.verified_at >= publication_checks.verified_at""",
+                (key, remote_id, started, state, url))
 
     def approve(self, tenant: str, job_ids: list[str]) -> list[dict]:
         _ident(tenant, "tenant")

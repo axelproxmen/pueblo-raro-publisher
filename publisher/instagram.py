@@ -84,6 +84,12 @@ def _request(method, path, *, headers, body=None):
         conn.close()
 
 
+def validate_caption(caption):
+    if (not isinstance(caption, str) or len(caption) > 2200 or caption.count("#") > 30
+            or caption.count("@") > 20 or any((ord(c) < 32 and c not in "\n\t") or 0xd800 <= ord(c) <= 0xdfff for c in caption)):
+        raise ValueError("La descripción supera los límites o contiene caracteres inválidos.")
+
+
 class InstagramPublisher:
     """Client for one Instagram professional account, using a caller-held token."""
     def __init__(self, access_token, *, version="v27.0"):
@@ -134,9 +140,10 @@ class InstagramPublisher:
 
     def prepare(self, video_url, *, caption, account_id):
         url = _video_url(video_url)
-        if (not isinstance(caption, str) or len(caption) > 2200 or caption.count("#") > 30
-                or caption.count("@") > 20 or any((ord(c) < 32 and c not in "\n\t") or 0xd800 <= ord(c) <= 0xdfff for c in caption)):
-            raise InstagramError("La descripción supera los límites o contiene caracteres inválidos.")
+        try:
+            validate_caption(caption)
+        except ValueError as exc:
+            raise InstagramError(str(exc)) from None
         account_id = self._ensure_account(account_id)
         data = self._call("POST", account_id + "/media", {
             "media_type": "REELS", "video_url": url, "caption": caption, "share_to_feed": True,

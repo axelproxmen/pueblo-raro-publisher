@@ -15,6 +15,34 @@ Prototipo de publicación con revisión humana: **MP4 validado → borrador → 
 | Facebook | Adaptador de Reels v0.3 con MP4 local y cola aprobada; requiere token de página. Ver [Facebook](FACEBOOK.md). |
 | TikTok | [Entrega al editor por API](TIKTOK.md) con aprobación y finalización en TikTok. Studio disponible como alternativa manual |
 
+## Preparar y seguir un lote en tres redes
+
+Con el puente actualizado y los MP4 registrados, pedile a ChatGPT que use `list_numbered_batch` y `prepare_campaign`. Indicá los IDs de destino, los títulos, las descripciones, una hora futura con zona y el intervalo en minutos. Un lote de 15 archivos produce hasta 45 borradores. Para adaptar los textos a cada red usá `create_batch_drafts` por separado.
+
+Cada red guarda el lote completo en su propia transacción. Si una devuelve `unconfirmed`, consultá `list_platform_jobs` antes de repetir. Conservá los IDs que devolvieron las demás. Usá `preview_schedule` para revisar cada red con sus horarios UTC y UTC−03:00. Volvé a generar las revisiones anteriores a esta actualización. Crear borradores no activa aprobaciones ni trabajadores.
+
+### Consultar resultados
+
+Con autorización para consultar la cuenta, el operador puede actualizar los resultados de hasta 30 trabajos locales por red. Sustituí los IDs por los del lote correspondiente y usá el mismo perfil y carpeta de datos.
+
+```powershell
+.\.venv\Scripts\python.exe -m publisher.operator verify-jobs youtube ID1 ID2
+.\.venv\Scripts\python.exe -m publisher.operator verify-jobs instagram ID3 ID4
+.\.venv\Scripts\python.exe -m publisher.operator verify-jobs facebook ID5 ID6
+```
+
+Estas consultas usan las credenciales del operador, guardan el último resultado localmente y nunca reenvían archivos. Si falla la conexión inicial, queda el informe anterior. Mirá siempre la fecha de consulta. Un trabajo sin ID remoto requiere revisión manual.
+
+Desde ChatGPT, `campaign_status` recibe un diccionario de redes y listas de IDs locales. Lee la cola y la última consulta guardada. El campo `state` conserva el estado del envío. Los campos `remote_state`, `verified_at` y `verified_url` se completan según las comprobaciones disponibles. Una entrega incierta sigue bloqueada aunque después aparezca el video.
+
+| Resultado remoto | Interpretación |
+| --- | --- |
+| `scheduled` / `private` | YouTube conserva el horario futuro o la privacidad solicitada |
+| `still_private` / `unexpected_public` | Revisá YouTube Studio por una diferencia de horario o visibilidad |
+| `published` | YouTube confirmó video público procesado o Facebook confirmó publicación en la página esperada |
+| `reel_confirmed` | Instagram devolvió el Reel y su enlace. No certifica el alcance de la audiencia |
+| `unconfirmed` / `failed` / `owner_unconfirmed` | Verificá la cuenta antes de intervenir. Evitá repetir la carga |
+
 ## Probar sin tocar redes
 
 Python 3.11+ y FFmpeg/ffprobe en PATH. En Windows usá `py -3` si `python` no está disponible.
