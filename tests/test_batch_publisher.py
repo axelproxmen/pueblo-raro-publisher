@@ -215,6 +215,9 @@ class BatchFlow(unittest.TestCase):
                     result = await call("prepare_campaign", **args)
                     self.assertEqual(set(result), set(control.NETWORKS))
                     jobs = {p: result[p]["job_ids"] for p in result}
+                    campaign = await call("preview_campaign", jobs=jobs)
+                    self.assertEqual(sum(len(x["jobs"]) for x in campaign["plans"].values()), 45)
+                    self.assertNotIn("approve_campaign", {t.name for t in (await session.list_tools()).tools})
                     status = await call("campaign_status", jobs=jobs)
                     for p in jobs:
                         self.assertEqual([r["state"] for r in status[p]], ["draft"]*15)
@@ -225,6 +228,10 @@ class BatchFlow(unittest.TestCase):
                     self.assertEqual(again["youtube"]["state"], "unconfirmed")
                     self.assertEqual(again["facebook"]["state"], "draft")
                     self.assertEqual(len(make_queue(root).list("demo")), 15)
+                    control.approve_campaign("demo", control.queues(root), jobs, campaign["review_id"])
+                    status = await call("campaign_status", jobs=jobs)
+                    for p in jobs:
+                        self.assertEqual([r["state"] for r in status[p]], ["approved"]*15)
         asyncio.run(run())
 
     def test_explicit_approval_bridge(self):
@@ -237,6 +244,18 @@ class BatchFlow(unittest.TestCase):
             async with stdio_client(params) as (reader, writer):
                 async with ClientSession(reader, writer) as session:
                     await session.initialize()
+                    self.assertIn("approve_campaign", {t.name for t in (await session.list_tools()).tools})
+                    queue = make_queue(root)
+                    job = queue.create("demo", asset_id=asset, channel_id="UC"+"a"*22,
+                                       title="Private", description="")
+                    selected = {"youtube": [job["id"]]}
+                    view = await session.call_tool("preview_campaign", {"jobs": selected})
+                    self.assertFalse(view.isError)
+                    plan = view.structuredContent or json.loads(view.content[0].text)
+                    approval = await session.call_tool("approve_campaign",
+                        {"jobs": selected, "review_id": plan["review_id"]})
+                    self.assertFalse(approval.isError)
+                    self.assertEqual(queue.get("demo", job["id"])["state"], "approved")
                     result = await session.call_tool("prepare_tiktok_inbox",
                         {"asset_id": asset, "open_id": "creator", "title": "Clip"})
                     self.assertFalse(result.isError)

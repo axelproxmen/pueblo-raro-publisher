@@ -4,6 +4,8 @@ La instalación actual de demostración no se actualiza por guardar código en G
 
 ## 1. Instalar y verificar
 
+En Windows podés usar [el panel local](README.md#panel-de-windows) con `PANEL PUEBLO RARO.cmd`. Si no existe el entorno virtual, el acceso intenta instalarlo. Verificá que el complemento actualizado muestre `prepare_campaign`, `preview_campaign` y `campaign_status`. La herramienta `approve_campaign` requiere permiso explícito de aprobación remota y está desactivada por defecto.
+
 En la carpeta del código, con Python 3.11+, FFmpeg y ffprobe en PATH, ejecutá en PowerShell
 
 ```powershell

@@ -277,19 +277,37 @@ class Queue:
             )
             return self._get(conn, tenant, job_id)
 
+    def restrict_to(self, tenant, ids, destination=None):
+        if not ids or len(set(ids)) != len(ids):
+            raise ValueError("Seleccioná trabajos distintos.")
+        rows = self.results(tenant, ids)
+        if any(row["state"] != "approved" or (destination and row["channel_id"] != destination)
+               for row in rows):
+            raise QueueConflict("Revisá la aprobación y la cuenta de cada trabajo.")
+        self._selection = (tenant, tuple(ids))
+
+    def _scope(self, tenant):
+        if not hasattr(self, "_selection"):
+            return "", ()
+        owner, ids = self._selection
+        if tenant != owner:
+            raise QueueConflict("El perfil cambió.")
+        return " AND id IN (" + ",".join("?" for _ in ids) + ")", ids
+
     def claim(self, tenant: str) -> dict | None:
         _ident(tenant, "tenant")
+        scope, ids = self._scope(tenant)
         with self._write() as conn:
             now = _now()
             conn.execute(
                 """UPDATE publisher_jobs SET state='needs_review', detail=?, updated_at=?
-                WHERE tenant=? AND state='approved' AND publish_at IS NOT NULL AND publish_at<=?""",
-                ("Scheduled time elapsed before upload; no video was sent.", now, tenant, now),
+                WHERE tenant=? AND state='approved' AND publish_at IS NOT NULL AND publish_at<=?""" + scope,
+                ("Scheduled time elapsed before upload; no video was sent.", now, tenant, now, *ids),
             )
             row = conn.execute(
-                """SELECT id FROM publisher_jobs WHERE tenant=? AND state='approved'
+                f"""SELECT id FROM publisher_jobs WHERE tenant=? AND state='approved' {scope}
                 ORDER BY publish_at IS NULL, publish_at, approved_at, created_at, id LIMIT 1""",
-                (tenant,),
+                (tenant, *ids),
             ).fetchone()
             if row is None:
                 return None

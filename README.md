@@ -15,11 +15,23 @@ Prototipo de publicación con revisión humana: **MP4 validado → borrador → 
 | Facebook | Adaptador de Reels v0.3 con MP4 local y cola aprobada; requiere token de página. Ver [Facebook](FACEBOOK.md). |
 | TikTok | [Entrega al editor por API](TIKTOK.md) con aprobación y finalización en TikTok. Studio disponible como alternativa manual |
 
+## Panel de Windows
+
+Abrí **PANEL PUEBLO RARO.cmd**. Usa el perfil `pueblo-raro` salvo que ya hayas configurado otro. El panel y el túnel deben usar el mismo perfil y directorio de datos. Al abrirse lee la cola local sin consultar cuentas ni iniciar envíos. Requiere Python con Tk y las dependencias de [activación](ACTIVACION.md).
+
+1. En YouTube, elegí **Conectar**, ingresá el ID de canal y seleccioná el JSON de cliente OAuth de escritorio de Google. Completá el consentimiento en el navegador. Si ya está conectado, usá **Verificar cuenta**. El JSON de autorización queda en el directorio privado local.
+2. En Facebook e Instagram, **Configurar token** pide el ID y el token oficial correspondiente. Seguí [la guía de Meta](META-ACTIVACION.md). Después de verificar la identidad podés guardarlos por perfil en el Administrador de credenciales de Windows. Son para los procesos iniciados desde el panel. El túnel no recibe esos tokens. Para reemplazar una credencial guardada, repetí la conexión y confirmá el reemplazo. El panel todavía requiere que obtengas los tokens fuera de la aplicación. Instagram requiere además el bucket privado de S3 y permisos AWS. Puede generar cargos.
+3. Elegí **Registrar carpeta** para validar y copiar los archivos numerados al registro privado. Esto actualiza el último lote. Prepará los borradores con ChatGPT y pulsá **Actualizar** en el panel.
+4. Seleccioná filas con Ctrl o Mayús. **Seleccionar borradores** incluye todos los borradores del perfil, incluso los de otras tandas. Comprobá la selección y pulsá **Revisar y aprobar**. Podés cerrar sin aprobar, solo aprobar o **Aprobar e iniciar envíos reales**. Esta última opción permite publicaciones públicas y puede iniciar transferencias de inmediato. Los trabajadores del panel quedan limitados a los IDs elegidos. Los trabajadores generales que hayas iniciado por separado pueden consumir cualquier trabajo aprobado del perfil.
+5. Para ejecutar una selección ya aprobada usá **Ejecutar aprobados**. Mantené la PC encendida y conectada. Cada red se detiene al terminar su selección. Si hay un corte, revisá los estados antes de continuar. Si alguna fila queda en curso o en revisión, no la vuelvas a enviar. Usá **Consultar resultados** y luego **Ver detalle**.
+
 ## Preparar y seguir un lote en tres redes
 
 Con el puente actualizado y los MP4 registrados, pedile a ChatGPT que use `list_numbered_batch` y `prepare_campaign`. Indicá los IDs de destino, los títulos, las descripciones, una hora futura con zona y el intervalo en minutos. Un lote de 15 archivos produce hasta 45 borradores. Para adaptar los textos a cada red usá `create_batch_drafts` por separado.
 
-Cada red guarda el lote completo en su propia transacción. Si una devuelve `unconfirmed`, consultá `list_platform_jobs` antes de repetir. Conservá los IDs que devolvieron las demás. Usá `preview_schedule` para revisar cada red con sus horarios UTC y UTC−03:00. Volvé a generar las revisiones anteriores a esta actualización. Crear borradores no activa aprobaciones ni trabajadores.
+Cada red guarda el lote completo en su propia transacción. Si una devuelve `unconfirmed`, consultá `list_platform_jobs` antes de repetir. Conservá los IDs que devolvieron las demás. Usá `preview_campaign` con las listas de IDs por red para revisar el conjunto en UTC y UTC−03:00. Si habilitaste la aprobación remota, `approve_campaign` acepta las mismas listas y el identificador de esa revisión tras el consentimiento del titular. La aprobación remota no inicia trabajadores. También se puede seguir usando `preview_schedule` para una red.
+
+Una cancelación, cambio de selección u horario vencido invalida la revisión. La aprobación conjunta bloquea las bases elegidas mientras actualiza el lote. Ante un apagón durante el guardado, revisá cada cola antes de continuar. SQLite en modo WAL no garantiza la recuperación conjunta de varios archivos ante un corte. La ejecución de los envíos es independiente por red.
 
 ### Consultar resultados
 

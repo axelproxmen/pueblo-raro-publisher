@@ -61,6 +61,17 @@ def make_server(queue, root, tokens, port=8787, publisher_tokens=None):
             return json.loads(self.rfile.read(size))
 
         def run_v2(self, tenant, can_publish, method, path):
+            if method == "POST" and path in ("/v2/campaign/preview", "/v2/campaign/approve"):
+                approval = path.endswith("/approve")
+                if approval and not can_publish:
+                    return self.reply(403, {"error": "Se requiere permiso de aprobación."})
+                data = self.read_body()
+                fields = {"jobs", "review_id"} if approval else {"jobs"}
+                if not isinstance(data, dict) or set(data) != fields:
+                    raise ValueError
+                if approval:
+                    return self.reply(200, control.approve_campaign(tenant, by_platform, **data))
+                return self.reply(200, control.preview_campaign(tenant, by_platform, **data))
             if method == "GET" and path == "/v2/platforms":
                 return self.reply(200, control.readiness(root, tenant))
             if method == "GET" and path == "/v2/numbered-batch":

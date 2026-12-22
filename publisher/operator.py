@@ -74,6 +74,7 @@ def main():
     work.add_argument("--platforms",choices=control.DESTINATIONS,nargs="+",required=True)
     work.add_argument("--live",action="store_true")
     work.add_argument("--watch",action="store_true")
+    work.add_argument("--ids", nargs="+", help="Solo estos trabajos aprobados de una red.")
     a=p.parse_args()
     if not TENANT.fullmatch(a.tenant):
         p.error("Perfil inválido.")
@@ -129,6 +130,17 @@ def main():
         except (ValueError, KeyError):
             p.error("Revisá los IDs, el horario y la vista previa.")
     names=list(dict.fromkeys(a.platforms))
+    if a.ids:
+        if len(names) != 1 or names[0] not in control.NETWORKS:
+            p.error("Elegí solo YouTube, Facebook o Instagram para limitar el lote.")
+        try:
+            selected = control.QUEUE_FACTORIES[names[0]](root)
+            selected.restrict_to(tenant, a.ids)
+        except (KeyError, ValueError):
+            p.error("Revisá los IDs y sus aprobaciones.")
+        if not a.live:
+            emit({names[0]: {"live": False, "approved": selected.results(tenant, a.ids)}})
+            return 0
     if not a.live:
         emit({p:{"live":False,"approved":[j for j in control.QUEUE_FACTORIES[p](root).list(tenant) if j["state"]=="approved"]} for p in names})
         return 0
@@ -137,7 +149,9 @@ def main():
     def worker(network):
         try:
             queue = control.QUEUE_FACTORIES[network](root)
-            _, provider, run, store = detect(root, tenant, network)
+            destination, provider, run, store = detect(root, tenant, network)
+            if a.ids:
+                queue.restrict_to(tenant, a.ids, destination)
             kwargs = {}
             if store:
                 import boto3  # Check the dependency before claiming a job.
@@ -153,6 +167,11 @@ def main():
                 job=run(queue,root,tenant,provider,**kwargs)
                 if job is not None:
                     emit({"platform":network,"job":job})
+                if a.ids and a.watch:
+                    rows = queue.results(tenant, a.ids)
+                    if not any(row["state"] == "approved" for row in rows):
+                        return int(any(row["state"] not in ("scheduled", "uploaded_private", "published")
+                                       for row in rows))
                 if not a.watch:
                     if job is None:
                         emit({"platform":network,"state":"idle"})

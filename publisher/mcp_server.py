@@ -246,7 +246,18 @@ def build_server(api: PublisherApi | None = None, *, enable_batch=False, enable_
             """Muestra los destinos, textos y horarios exactos para revisar antes de aprobar. No modifica nada."""
             return service.request(section(platform)+"/preview", {"job_ids":job_ids})
 
+        @server.tool(annotations=hints)
+        def preview_campaign(jobs: dict[str, list[str]]) -> dict:
+            """Revisa juntos los IDs de YouTube, Instagram y Facebook. Mostrá todos los textos, destinos y horarios antes de solicitar una confirmación conjunta."""
+            return service.request("/v2/campaign/preview", {"jobs": jobs})
+
         if enable_approval:
+            @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                                       idempotentHint=False, openWorldHint=True))
+            def approve_campaign(jobs: dict[str, list[str]], review_id: str) -> dict:
+                """Autoriza todas las redes de una revisión exacta con consentimiento explícito. Un trabajador activo puede enviar enseguida."""
+                return service.request("/v2/campaign/approve", {"jobs": jobs, "review_id": review_id})
+
             @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
                                                        idempotentHint=False, openWorldHint=True))
             def approve_schedule(platform: str, job_ids: list[str], review_id: str) -> list[dict]:

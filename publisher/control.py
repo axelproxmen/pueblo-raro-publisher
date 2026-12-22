@@ -130,6 +130,48 @@ def approve(tenant, platform, queue, job_ids, review_id):
     return queue.approve(tenant, job_ids)
 
 
+def preview_campaign(tenant, queues_by_name, jobs):
+    if not isinstance(jobs, dict) or not jobs or not jobs.keys() <= set(NETWORKS):
+        raise ValueError("Elegí al menos una red compatible.")
+    plans = {p: preview(tenant, p, queues_by_name[p], jobs[p]) for p in NETWORKS if p in jobs}
+    revisions = [(p, plan["review_id"]) for p, plan in plans.items()]
+    return {"review_id": sha256(json.dumps(revisions).encode()).hexdigest(), "plans": plans}
+
+
+def approve_campaign(tenant, queues_by_name, jobs, review_id):
+    """Lock participating databases in fixed order before recomputing the exact plan."""
+    if not isinstance(review_id, str) or not re.fullmatch("[a-f0-9]{64}", review_id):
+        raise ValueError("Revisá la campaña primero.")
+    if not isinstance(jobs, dict) or not jobs or not jobs.keys() <= set(NETWORKS):
+        raise ValueError("Redes inválidas.")
+    names = [p for p in NETWORKS if p in jobs]
+    with queues_by_name[names[0]]._connect() as conn:
+        aliases = {names[0]: "main"}
+        for i, name in enumerate(names[1:], 1):
+            aliases[name] = f"network{i}"
+            conn.execute(f"ATTACH DATABASE ? AS network{i}", (queues_by_name[name].db_path,))
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            plan = preview_campaign(tenant, queues_by_name, jobs)
+            if not compare_digest(plan["review_id"], review_id):
+                raise QueueConflict("La campaña cambió. Volvé a revisar todos los destinos.")
+            now = datetime.now(timezone.utc)
+            stamp = now.isoformat(timespec="microseconds")
+            for name in names:
+                cutoff = (now + timedelta(minutes=5 if name == "youtube" else 0)).isoformat(timespec="microseconds")
+                changed = conn.executemany(
+                    f"""UPDATE {aliases[name]}.publisher_jobs SET state='approved', updated_at=?, approved_at=?
+                        WHERE tenant=? AND id=? AND state='draft' AND (publish_at IS NULL OR publish_at>?)""",
+                    [(stamp, stamp, tenant, key, cutoff) for key in jobs[name]])
+                if changed.rowcount != len(jobs[name]):
+                    raise QueueConflict("Revisá los horarios y estados.")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+    return {"approved": jobs, "review_id": review_id}
+
+
 def readiness(root, tenant):
     from .oauth import credential_path
     configs = {

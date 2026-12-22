@@ -35,14 +35,16 @@ class InstagramQueue(Queue):
 
     def claim(self, tenant, *, now=None, grace=900):
         _ident(tenant, "tenant")
+        scope, ids = self._scope(tenant)
         current = now or datetime.now(timezone.utc)
         instant, cutoff = _iso(current), _iso(current-timedelta(seconds=grace))
         with self._write() as c:
             c.execute("""UPDATE publisher_jobs SET state='needs_review',detail=?,updated_at=?
-                WHERE tenant=? AND state='approved' AND publish_at<?""",
-                      ("Pasó la ventana autorizada; no se publicó.", instant, tenant, cutoff))
-            row = c.execute("""SELECT id FROM publisher_jobs WHERE tenant=? AND state='approved'
-                AND publish_at<=? ORDER BY publish_at, approved_at, id LIMIT 1""", (tenant, instant)).fetchone()
+                WHERE tenant=? AND state='approved' AND publish_at<?""" + scope,
+                      ("Pasó la ventana autorizada; no se publicó.", instant, tenant, cutoff, *ids))
+            row = c.execute(f"""SELECT id FROM publisher_jobs WHERE tenant=? AND state='approved'
+                AND publish_at<=? {scope} ORDER BY publish_at, approved_at, id LIMIT 1""",
+                            (tenant, instant, *ids)).fetchone()
             if row is None:
                 return None
             c.execute("UPDATE publisher_jobs SET state='uploading',updated_at=? WHERE id=? AND tenant=?",
