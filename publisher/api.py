@@ -19,7 +19,7 @@ def parse_tokens(value):
     return tokens
 
 
-def make_server(queue, root, tokens, port=8787, publisher_tokens=None):
+def make_server(queue, root, tokens, port=8787, publisher_tokens=None, *, desktop=None):
     approved = publisher_tokens or {}
     if not approved.keys() <= tokens.keys() or set(approved.values()) & set(tokens.values()):
         raise ValueError("Los permisos de publicación requieren tokens separados para perfiles existentes.")
@@ -61,6 +61,17 @@ def make_server(queue, root, tokens, port=8787, publisher_tokens=None):
             return json.loads(self.rfile.read(size))
 
         def run_v2(self, tenant, can_publish, method, path):
+            if desktop is not None and path.startswith("/v2/desktop/"):
+                action = path.removeprefix("/v2/desktop/")
+                if action == "status" and method == "GET":
+                    return self.reply(200, desktop.invoke(tenant, action, {}))
+                if method == "POST" and action in ("setup", "publish", "refresh"):
+                    if action != "setup" and not can_publish:
+                        return self.reply(403, {"error": "Se requiere autorización."})
+                    return self.reply(200, desktop.invoke(tenant, action, self.read_body()))
+                return self.reply(404, {"error": "No encontrado."})
+            if desktop is not None and path.endswith("/approve"):
+                return self.reply(403, {"error": "Usá la revisión conjunta desde Jarvis."})
             if method == "POST" and path in ("/v2/campaign/preview", "/v2/campaign/approve"):
                 approval = path.endswith("/approve")
                 if approval and not can_publish:

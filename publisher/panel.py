@@ -12,6 +12,7 @@ from tkinter.scrolledtext import ScrolledText
 from . import control
 from .assets import TENANT, default_data
 from .connect import credential
+from .jarvis import Session
 from .youtube import CHANNEL
 
 NAMES = {"youtube": "YouTube", "instagram": "Instagram", "facebook": "Facebook"}
@@ -43,6 +44,9 @@ class Panel:
         self.window, self.root, self.tenant = window, root, tenant
         self.queues = {p: control.QUEUE_FACTORIES[p](root) for p in NAMES}
         self.session = {}
+        self.verified = {}
+        self.outcomes = {}
+        self.jarvis = None
         self.busy = set()
         window.title("Pueblo Raro  ·  Publicaciones")
         window.geometry("1130x700")
@@ -59,6 +63,8 @@ class Panel:
         header = tk.Frame(window, bg="#15293a", padx=22, pady=15)
         header.pack(fill="x")
         tk.Label(header, text="Pueblo Raro", font=("Segoe UI", 19, "bold"), fg="white", bg="#15293a").pack(side="left")
+        self.link = ttk.Button(header, text="Conectar Jarvis", command=self.toggle_jarvis)
+        self.link.pack(side="left", padx=24)
         tk.Label(header, text=f"Perfil  /  {tenant}      •      UTC−03:00", fg="#addecf", bg="#15293a",
                  font=("Segoe UI", 11)).pack(side="right")
         accounts = tk.Frame(window, bg="#f3f5f8")
@@ -70,7 +76,7 @@ class Panel:
             tk.Label(box, text=name, font=("Segoe UI", 13, "bold"), bg="white").pack(anchor="w")
             self.labels[p] = tk.StringVar(value="Identidad sin verificar")
             tk.Label(box, textvariable=self.labels[p], bg="white", fg="#365569").pack(anchor="w", pady=5)
-            ttk.Button(box, text="Conectar" if p == "youtube" else "Configurar token",
+            ttk.Button(box, text="Conectar",
                        command=lambda n=p: self.configure(n)).pack(side="left")
             ttk.Button(box, text="Verificar cuenta", command=lambda n=p: self.check(n)).pack(side="left", padx=4)
         bar = tk.Frame(window, bg="#f3f5f8")
@@ -104,6 +110,67 @@ class Panel:
         self.log.pack(fill="x", padx=21, pady=12)
         self.note("Seleccioná filas con Ctrl o Mayús. Abrir este panel no inicia envíos.")
         self.refresh()
+
+    def request_setup(self, task):
+        self.window.deiconify()
+        self.window.lift()
+        if task == "folder":
+            if messagebox.askyesno("Jarvis", "¿Elegir una carpeta de videos para registrar localmente?"):
+                self.stage()
+            return
+        answer = messagebox.askyesnocancel("Jarvis · " + NAMES[task],
+            "¿Ya configuraste esta cuenta?\n\nSí · Verificar la conexión guardada\nNo · Conectar una cuenta\nCancelar · Ignorar esta solicitud")
+        if answer is True:
+            self.check(task)
+        elif answer is False:
+            self.configure(task)
+
+    def toggle_jarvis(self):
+        if self.jarvis:
+            self.stop_jarvis()
+            return
+        popup = tk.Toplevel(self.window)
+        popup.title("Conectar Jarvis · sesión privada")
+        popup.resizable(False, False)
+        box = ttk.Frame(popup, padding=20)
+        box.pack()
+        ttk.Label(box, text="¿Qué redes podrá ejecutar Jarvis?", font=("Segoe UI", 14, "bold")).pack(anchor="w")
+        ttk.Label(box, text="Solo para tu complemento privado. Cerrá antes el túnel de la demo.\n"
+                  "Sin marcar redes, podés conectar cuentas y preparar borradores.").pack(anchor="w", pady=10)
+        flags = {}
+        for p, name in NAMES.items():
+            flags[p] = tk.BooleanVar(value=False)
+            suffix = " · S3 puede generar cargos" if p == "instagram" else ""
+            ttk.Checkbutton(box, text=name + suffix, variable=flags[p]).pack(anchor="w", pady=3)
+        ttk.Label(box, text="Las redes habilitadas podrán publicar tras confirmar el lote en el chat.\n"
+                  "No se pedirá otra confirmación en Windows. Dejá el panel abierto.").pack(anchor="w", pady=10)
+        def activate():
+            allowed = [p for p in flags if flags[p].get()]
+            popup.destroy()
+            target = f"PuebloRaroPublisher/Tunnels/{self.tenant}"
+            try:
+                key = credential(target)
+            except SystemExit:
+                key = None
+            if not key:
+                key = simpledialog.askstring("OpenAI Tunnels", "Clave de ejecución restringida (Read + Use). Solo para esta sesión.", show="*")
+                if not key:
+                    return
+            session = Session(self, allowed)
+            session.start(key.strip())
+            self.jarvis = session
+            self.link.configure(text="Desconectar Jarvis")
+            self.note("Cliente iniciado. Refrescá las herramientas en ChatGPT y pedí jarvis_status para confirmar la conexión.")
+            self.note("Ejecución habilitada para " + (", ".join(NAMES[p] for p in allowed) or "ninguna red"))
+        ttk.Button(box, text="Iniciar sesión de Jarvis", command=activate, style="Accent.TButton").pack(fill="x")
+        popup.grab_set()
+
+    def stop_jarvis(self):
+        if self.jarvis:
+            self.jarvis.stop()
+            self.jarvis = None
+            self.link.configure(text="Conectar Jarvis")
+            self.note("Túnel cerrado. Los trabajos ya iniciados siguen en curso.")
 
     def note(self, message):
         self.log.configure(state="normal")
@@ -141,9 +208,11 @@ class Panel:
             proc = subprocess.Popen([sys.executable, "-m", module, *args], env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL if live else subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
+            self.outcomes[name] = "not_started"
             self.note("No se pudo iniciar el proceso local.")
             return
         self.busy.add(name)
+        self.outcomes[name] = "worker_started" if live else "running"
         self.note(f"{name} · operación iniciada")
         from threading import Thread
         result = []
@@ -157,6 +226,7 @@ class Panel:
                 self.window.after(2000 if live else 300, poll)
                 return
             self.busy.discard(name)
+            self.outcomes[name] = "review_required" if proc.returncode else "completed"
             try:
                 payload = json.loads(result[0]) if result[0] else None
             except ValueError:
@@ -194,11 +264,22 @@ class Panel:
                 return self.note("El ID del canal debe comenzar con UC y tener 24 caracteres.")
             source = filedialog.askopenfilename(title="Cliente OAuth de escritorio de Google", filetypes=[("JSON","*.json")])
             if source:
-                self.run(p, [source, "--channel", channel.strip()],
-                         lambda code, _: self.note("YouTube conectado. Verificá el canal." if not code else
-                         "No se conectó YouTube. Revisá el JSON, el canal o si ya existe una conexión."),
-                         module="publisher.oauth")
+                def enrolled(code, _):
+                    if code:
+                        self.note("No se conectó YouTube. Revisá el JSON, el canal o si ya existe una conexión.")
+                    else:
+                        self.verified[p] = channel.strip()
+                        self.labels[p].set("ID verificado · " + channel.strip())
+                        self.note("Canal verificado por Google.")
+                self.run(p, [source, "--channel", channel.strip()], enrolled, module="publisher.oauth")
             return
+        oauth = messagebox.askyesnocancel(NAMES[p],
+            "¿Iniciar sesión en el navegador?\n\nSí · Elegir JSON privado de la app Meta con retorno HTTPS local.\n"
+            "No · Usar un token oficial que ya tengas.\nCancelar · Volver al panel.")
+        if oauth is None:
+            return
+        if oauth:
+            return self.meta_browser(p)
         dest = simpledialog.askstring(NAMES[p], "ID numérico de la página o cuenta profesional")
         if not dest:
             return
@@ -208,14 +289,49 @@ class Panel:
         if token:
             self.check(p, dict(zip(META[p], (dest, token.strip()))))
 
+    def meta_browser(self, p):
+        from threading import Thread
+        from .meta_login import login
+        path = filedialog.askopenfilename(title="Configuración privada de " + NAMES[p], filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        self.verified.pop(p, None)
+        self.labels[p].set("Esperando autorización…")
+        self.busy.add(p)
+        result = []
+        def authenticate():
+            try:
+                result.append(login(p, Path(path)))
+            except Exception:
+                result.append([])
+        def poll():
+            if not result:
+                self.window.after(300, poll)
+                return
+            self.busy.discard(p)
+            self.labels[p].set("Identidad sin verificar")
+            if not result[0]:
+                return self.note(NAMES[p] + " · revisá el JSON, el retorno HTTPS, la autorización y los permisos.")
+            accounts = result[0]
+            choices = "\n".join(f"{i}. {name} · {dest}" for i, (dest, name, _) in enumerate(accounts, 1))
+            index = simpledialog.askinteger(NAMES[p], "Seleccioná el número de destino\n" + choices,
+                                            minvalue=1, maxvalue=len(accounts))
+            if index:
+                dest, _, token = accounts[index-1]
+                self.check(p, dict(zip(META[p], (dest, token))))
+        Thread(target=authenticate, daemon=True).start()
+        poll()
+
     def check(self, p, supplied=None):
         if not messagebox.askyesno(NAMES[p], "¿Consultar la identidad en la API oficial? No se enviarán videos."):
             return
+        self.verified.pop(p, None)
         def done(code, data):
             if code or not data or not data[p].get("identity_verified"):
                 self.labels[p].set("Identidad sin confirmar")
                 return self.note(f"{NAMES[p]} · revisá el ID, la credencial y los permisos.")
             self.labels[p].set("ID verificado · " + data[p]["destination_id"])
+            self.verified[p] = data[p]["destination_id"]
             self.note(f"{NAMES[p]} · identidad confirmada. Falta probar la publicación.")
             if p == "instagram" and not data[p]["configuration_present"]:
                 self.note("Instagram requiere configurar almacenamiento privado. S3 puede tener costo.")
@@ -299,10 +415,18 @@ class Panel:
     def inspect(self):
         jobs = group(self.table.selection())
         if messagebox.askyesno("Verificación", "¿Consultar los videos seleccionados en las cuentas reales?"):
-            for p, ids in jobs.items():
-                self.run(p, ["verify-jobs", p, *ids], lambda code, _, n=p:
-                         self.note(NAMES[n] + (" · revisá la conexión o los resultados." if code else
-                                              " · consulta completa. Abrí Ver detalle.")), self.config(p))
+            self.lookup(jobs)
+
+    def lookup(self, jobs):
+        for p, ids in jobs.items():
+            try:
+                settings = self.config(p)
+            except ValueError:
+                self.outcomes[p] = "not_started"
+                continue
+            self.run(p, ["verify-jobs", p, *ids], lambda code, _, n=p:
+                     self.note(NAMES[n] + (" · revisá la conexión o los resultados." if code else
+                                          " · consulta completa. Abrí Ver detalle.")), settings)
 
     def start(self):
         jobs = group(self.table.selection())
@@ -324,6 +448,7 @@ class Panel:
             try:
                 settings = self.config(p)
             except ValueError:
+                self.outcomes[p] = "not_started"
                 self.note(NAMES[p] + " · no se inició. Revisá la credencial.")
                 continue
             self.run(p, ["work", "--platforms", p, "--ids", *ids, "--watch", "--live"],
@@ -334,6 +459,7 @@ class Panel:
     def close(self):
         if self.busy:
             return self.note("Hay operaciones activas. Cancelá los trabajos pendientes o esperá a que terminen.")
+        self.stop_jarvis()
         self.window.destroy()
 
 
@@ -347,6 +473,8 @@ def main():
         panel.note(str(error) if type(error) in (ValueError, control.QueueConflict) else
                    "No se completó la operación. Actualizá la cola y revisá la selección.")
     window.report_callback_exception = report
+    if "--jarvis" in sys.argv[1:]:
+        window.after(200, panel.toggle_jarvis)
     window.mainloop()
 
 

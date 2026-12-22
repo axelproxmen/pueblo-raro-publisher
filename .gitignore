@@ -21,6 +21,11 @@ __pycache__/
 *.mov
 client_secret*.json
 youtube.json
+meta*.json
+instagram*.json
+facebook*.json
+*.pfx
+*.p12
 build/
 dist/
 *.egg-info/

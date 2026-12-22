@@ -1,5 +1,7 @@
 # Activar Pueblo Raro Publisher 0.5 en privado
 
+Para que la confirmación desde ChatGPT inicie los envíos, usá [el asistente de Jarvis](JARVIS.md). Los comandos de túnel independientes que siguen son para instalaciones de borradores o aprobación sin inicio automático de trabajadores. No ejecutes los dos clientes a la vez.
+
 La instalación actual de demostración no se actualiza por guardar código en GitHub: hay que ejecutar este servidor y refrescar sus herramientas en ChatGPT. No es una instalación pública multiusuario. El programa no incluye tokens, medios de muestra ni credenciales.
 
 ## 1. Instalar y verificar

@@ -1,5 +1,28 @@
 # Activar Instagram y Facebook sin publicar por accidente
 
+## Conexión desde Jarvis o el panel
+
+En **Conectar**, elegí el navegador si administrás una aplicación Meta con OAuth configurado. La alternativa es ingresar un token oficial directamente en Windows, como se explica más abajo. La conexión de Facebook usa una página. La de Instagram requiere una cuenta profesional y una aplicación con Instagram Login. Usá archivos separados.
+
+El flujo de navegador es para el operador de la app en su propio equipo. Requiere una URL HTTPS registrada que llegue al servidor local en 127.0.0.1, con un certificado válido y confiable para el nombre elegido. El servidor temporal escucha solo en loopback durante cuatro minutos. El equipo debe resolver el nombre hacia loopback y Meta debe admitir la URL exacta. No abras el puerto a internet ni desactives las verificaciones de certificados. La clave privada PEM debe ser legible por el proceso y estar protegida por permisos del sistema. No distribuyas el secreto de la aplicación.
+
+Ejemplo de estructura para un JSON privado fuera del repositorio. Reemplazá todos los valores por los de tu app y certificado.
+
+```json
+{
+  "platform": "instagram",
+  "client_id": "ID_NUMERICO_DE_LA_APP",
+  "client_secret": "SECRETO_LOCAL",
+  "redirect_uri": "https://login.example.org:9443/oauth/instagram",
+  "certificate": "C:/Privado/certificado.pem",
+  "private_key": "C:/Privado/clave.pem"
+}
+```
+
+Para Facebook, usá `facebook`, sus credenciales y el sufijo `/oauth/facebook`. El navegador vuelve a la dirección configurada. Elegí la cuenta o página, verificá su identidad y decidí si querés guardar la conexión en Windows. Facebook muestra hasta 100 páginas y filtra las que indican CREATE_CONTENT. La aplicación no renueva automáticamente tokens vencidos. Los flujos de navegador se probaron con respuestas simuladas.
+
+Referencias de Meta para [Instagram Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login), [Facebook Login](https://developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow/) y [páginas](https://developers.facebook.com/docs/pages-api/getting-started/).
+
 Son dos conexiones diferentes. Una aprobación local permite trabajar un video, pero no concede permisos en Meta. El plugin remoto prepara y consulta borradores; las credenciales y los procesos de publicación se quedan en el equipo del operador. No reutilices tokens de otra integración.
 
 ## 1. Prepará el equipo y las credenciales

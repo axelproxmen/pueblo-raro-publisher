@@ -45,6 +45,32 @@ def startup(tenant, root, *, remove=False):
     shortcut.Save()
 
 
+def client_config():
+    folder = Path(os.environ["LOCALAPPDATA"]) / "PuebloRaroPublisher" / "tools" / "v0.0.23"
+    client = folder / "tunnel-client.exe"
+    if not client.is_file():
+        raise ValueError("Instalá el cliente oficial como se indica en ACTIVACION.md.")
+    with client.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != "c1a06b0ee0f6f5c50eef66069d97a1936188420717f20f9461e39d5f127932a4":
+            raise ValueError("El cliente de túnel no coincide con la versión verificada.")
+    tunnel = os.getenv("CONTROL_PLANE_TUNNEL_ID")
+    config = folder / "tunnel-id.txt"
+    if not tunnel and config.is_file():
+        tunnel = config.read_text("ascii").strip()
+    if not tunnel or not re.fullmatch(r"tunnel_[A-Za-z0-9_-]+", tunnel):
+        raise ValueError("Configurá CONTROL_PLANE_TUNNEL_ID.")
+    return client, tunnel
+
+
+def client_env(key):
+    if not key or not key.startswith("sk-") or key.startswith("sk-admin-") or any(c.isspace() for c in key):
+        raise ValueError("Usá una clave restringida de ejecución.")
+    env = {k:v for k,v in os.environ.items() if k.upper() in {
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATH", "TEMP", "TMP", "PATHEXT"}}
+    env["CONTROL_PLANE_API_KEY"] = key
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -63,19 +89,10 @@ def main():
         credential(target, remove=True)
         print("Inicio automático y credencial local eliminados. Cerrá el túnel si está abierto.")
         return 0
-    folder = Path(os.environ["LOCALAPPDATA"]) / "PuebloRaroPublisher" / "tools" / "v0.0.23"
-    client = folder / "tunnel-client.exe"
-    if not client.is_file():
-        parser.error("Instalá el cliente oficial como se indica en ACTIVACION.md.")
-    with client.open("rb") as stream:
-        if file_digest(stream, "sha256").hexdigest() != "c1a06b0ee0f6f5c50eef66069d97a1936188420717f20f9461e39d5f127932a4":
-            parser.error("El cliente de túnel no coincide con la versión verificada.")
-    tunnel = os.getenv("CONTROL_PLANE_TUNNEL_ID")
-    config = folder / "tunnel-id.txt"
-    if not tunnel and config.is_file():
-        tunnel = config.read_text("ascii").strip()
-    if not tunnel or not re.fullmatch(r"tunnel_[A-Za-z0-9_-]+", tunnel):
-        parser.error("Configurá CONTROL_PLANE_TUNNEL_ID.")
+    try:
+        client, tunnel = client_config()
+    except ValueError as error:
+        parser.error(str(error))
     print(f"Perfil {tenant}. Aprobación remota {'habilitada' if args.allow_approval else 'desactivada'}.")
     if args.check:
         print("Cliente e ID de túnel presentes. Sin conexión externa.")
@@ -96,15 +113,15 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter("error", GetPassWarning)
             key = getpass("Clave de ejecución de Tunnels (oculta): ").strip()
-    if not key.startswith("sk-") or key.startswith("sk-admin-") or any(c.isspace() for c in key):
-        parser.error("Usá una clave restringida de ejecución.")
+    try:
+        env = client_env(key)
+    except ValueError as error:
+        parser.error(str(error))
     if args.setup:
         credential(target, save=key)
         startup(tenant, root)
         print("Inicio automático configurado. Iniciando el cliente de túnel.")
-    env = {k:v for k,v in os.environ.items() if k.upper() in {
-        "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATH", "TEMP", "TMP", "PATHEXT"}}
-    env.update(CONTROL_PLANE_API_KEY=key, PUBLISHER_DATA=str(root), PUBLISHER_TENANT=tenant)
+    env.update(PUBLISHER_DATA=str(root), PUBLISHER_TENANT=tenant)
     command = [Path(sys.executable).as_posix(), "-m", "publisher.bridge"]
     if args.allow_approval:
         command.append("--allow-approval")
