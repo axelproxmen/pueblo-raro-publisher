@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from .assets import TENANT, asset_path, file_id
+from .assets import default_data, TENANT, asset_path, file_id
 from .instagram_cli import InstagramQueue
 from .queue import Queue
 
@@ -56,9 +56,11 @@ def run_one(queue, root, tenant, provider, *, now=None, pause=time.sleep, valida
             raise ValueError("El video cambió desde la aprobación.")
         validate(path)
         remote_id = provider.upload_local(path, page_id=job['channel_id'])
+        queue.checkpoint(tenant, job["id"], remote_id=remote_id)
         if not start <= clock() <= start + timedelta(minutes=15):
             raise ValueError("Fuera de la ventana autorizada.")
-        provider.finish(remote_id, page_id=job['channel_id'], title=job['title'], description=job['description'])
+        provider.finish(remote_id, page_id=job['channel_id'], title=job['title'], description=job['description'],
+                        in_window=lambda: start <= clock() <= start + timedelta(minutes=15))
         for i in range(16):
             check = provider.inspect(remote_id, page_id=job['channel_id'])
             if check['published']:
@@ -76,7 +78,7 @@ def run_one(queue, root, tenant, provider, *, now=None, pause=time.sleep, valida
 
 def main():
     parser = argparse.ArgumentParser(prog='publisher-facebook')
-    parser.add_argument('--data', default=os.environ.get('PUBLISHER_DATA', '.publisher-data'))
+    parser.add_argument('--data', default=default_data())
     parser.add_argument('--tenant', default=os.environ.get('PUBLISHER_TENANT', 'demo'))
     sub = parser.add_subparsers(dest='action', required=True)
     d = sub.add_parser('draft')
@@ -91,7 +93,7 @@ def main():
     a=parser.parse_args()
     if not TENANT.fullmatch(a.tenant):
         parser.error("Perfil inválido.")
-    root, tenant = Path(a.data).resolve(), a.tenant
+    root, tenant = Path(a.data).expanduser().resolve(), a.tenant
     def out(x): print(json.dumps(x,ensure_ascii=False),flush=True)
     try:
         q=FacebookQueue(root)

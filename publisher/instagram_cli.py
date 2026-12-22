@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from .assets import TENANT, asset_path, file_id
+from .assets import default_data, TENANT, asset_path, file_id
 from .queue import Queue, QueueConflict, _SCHEMA, _ident, _iso, _now
 
 
@@ -24,11 +24,13 @@ class InstagramQueue(Queue):
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA.replace("'scheduled','needs_review'", "'published','needs_review'"))
 
+    def _validate_destination(self, channel_id, private, publish_at):
+        if private or not publish_at or not (channel_id.isascii() and channel_id.isdecimal()):
+            raise ValueError("Este destino requiere un ID numérico y una fecha futura.")
+
     def create(self, tenant, *, asset_id, title, description, channel_id, publish_at=None, private=False):
-        if private or not publish_at or not str(channel_id).isdigit():
-            raise ValueError("Instagram requiere ID numérico profesional y una hora futura.")
         return super().create(tenant, asset_id=asset_id, title=title, description=description,
-                              channel_id=channel_id, publish_at=publish_at, private=False)
+                              channel_id=channel_id, publish_at=publish_at, private=private)
 
     def claim(self, tenant, *, now=None, grace=900):
         _ident(tenant, "tenant")
@@ -49,7 +51,8 @@ class InstagramQueue(Queue):
     def publish_finished(self, tenant, job_id, media_id, permalink):
         _ident(media_id, "media_id")
         with self._write() as c:
-            if self._get(c, tenant, job_id)["state"] != "uploading":
+            job = self._get(c, tenant, job_id)
+            if job["state"] != "uploading" or job["remote_id"] not in (None, media_id):
                 raise QueueConflict("Esta publicación no está en curso.")
             c.execute("UPDATE publisher_jobs SET state='published',remote_id=?,detail=?,updated_at=? WHERE tenant=? AND id=?",
                       (media_id, permalink, _now(), tenant, job_id))
@@ -75,6 +78,7 @@ def run_one(q, root, tenant, provider, stager, *, now=None, pause=time.sleep):
             raise ValueError("La descripción supera 2.200 caracteres.")
         url = stager(path, tenant=tenant, asset_id=job['asset_id'])
         container_id = provider.prepare(url, caption=caption, account_id=job['channel_id'])
+        q.checkpoint(tenant, job["id"], container_id=container_id)
         for i in range(20):
             state = provider.status(container_id)
             if state == 'FINISHED':
@@ -87,7 +91,9 @@ def run_one(q, root, tenant, provider, stager, *, now=None, pause=time.sleep):
         current = clock()
         if not due <= current <= due + timedelta(minutes=15):
             raise ValueError("Fuera de la ventana aprobada.")
-        media_id = provider.publish(container_id, account_id=job['channel_id'])
+        media_id = provider.publish(container_id, account_id=job['channel_id'],
+                                    in_window=lambda: due <= clock() <= due + timedelta(minutes=15))
+        q.checkpoint(tenant, job["id"], remote_id=media_id)
         remote = provider.inspect(media_id)
         if remote['media_product_type'] != 'REELS' or remote['id'] != media_id:
             raise ValueError("Meta no confirmó el Reel.")
@@ -102,7 +108,7 @@ def run_one(q, root, tenant, provider, stager, *, now=None, pause=time.sleep):
 
 def main():
     cli = argparse.ArgumentParser(prog='publisher-instagram')
-    cli.add_argument('--data', default=os.environ.get('PUBLISHER_DATA', '.publisher-data'))
+    cli.add_argument('--data', default=default_data())
     cli.add_argument('--tenant', default=os.environ.get('PUBLISHER_TENANT', 'demo'))
     sub = cli.add_subparsers(dest='action', required=True)
     p = sub.add_parser('draft')
@@ -117,7 +123,7 @@ def main():
     a = cli.parse_args()
     if not TENANT.fullmatch(a.tenant):
         cli.error("Perfil inválido.")
-    root, tenant = Path(a.data).resolve(), a.tenant
+    root, tenant = Path(a.data).expanduser().resolve(), a.tenant
     try:
         q = InstagramQueue(root)
         obj = None

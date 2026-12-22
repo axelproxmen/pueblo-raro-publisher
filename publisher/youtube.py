@@ -176,6 +176,8 @@ class YouTubePublisher:
                 )
                 _require(status, {200, 201}, "upload session creation")
                 host, target = _resumable_target(headers.get("location"))
+                if scheduled_for and scheduled_for <= datetime.now(timezone.utc) + _MIN_SCHEDULE_LEAD:
+                    raise YouTubeError("Insufficient time remaining to start the upload.")
                 status, _, data = _request(
                     host, "PUT", target, timeout=180,
                     headers={**self._headers, "Content-Type": "video/mp4", "Content-Length": size},

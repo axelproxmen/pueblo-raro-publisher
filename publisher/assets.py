@@ -12,6 +12,14 @@ ASSET = re.compile(r'[a-f0-9]{64}\Z')
 MAX_BYTES = 250 * 1024 * 1024
 
 
+def default_data():
+    configured = os.getenv("PUBLISHER_DATA")
+    if configured:
+        return configured
+    base = os.getenv("LOCALAPPDATA") if os.name == "nt" else os.getenv("XDG_DATA_HOME")
+    return str((Path(base) if base else Path.home() / ".local" / "share") / "PuebloRaroPublisher")
+
+
 def asset_path(root, tenant, asset_id):
     if not isinstance(tenant, str) or not TENANT.fullmatch(tenant):
         raise ValueError("Perfil inválido.")

@@ -151,11 +151,13 @@ class InstagramPublisher:
             raise InstagramError("Meta no confirmó el estado del contenedor.")
         return status
 
-    def publish(self, container_id, *, account_id):
+    def publish(self, container_id, *, account_id, in_window=None):
         container_id = _id(container_id)
         account_id = self._ensure_account(account_id)
         if self.status(container_id) != "FINISHED":
             raise InstagramError("El contenedor no está listo para publicar o ya fue usado.")
+        if in_window is not None and not in_window():
+            raise ValueError("Fuera de la ventana aprobada.")
         data = self._call("POST", account_id + "/media_publish", {"creation_id": container_id})
         media_id = _id(data.get("id"))
         if data.get("config_issue"):

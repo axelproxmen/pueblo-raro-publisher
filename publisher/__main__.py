@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .api import parse_tokens, serve
-from .assets import TENANT, asset_path, stage
+from .assets import default_data, TENANT, asset_path, stage
 from .service import make_queue, provider_from_env, run_one
 
 
@@ -18,7 +18,7 @@ def emit(obj):
 
 def main():
     cli = argparse.ArgumentParser(prog='publisher')
-    cli.add_argument('--data', default=os.getenv('PUBLISHER_DATA', '.publisher-data'))
+    cli.add_argument('--data', default=default_data())
     cli.add_argument('--tenant', default=os.getenv('PUBLISHER_TENANT', 'demo'))
     sp = cli.add_subparsers(dest='action', required=True)
     sub = sp.add_parser('stage', help='Registrar un MP4 para este perfil.')
@@ -67,7 +67,13 @@ def main():
         elif args.action == 'cancel':
             emit(q.cancel(t, args.id))
         elif args.action == 'serve':
-            serve(q, root, parse_tokens(os.environ.get('PUBLISHER_TENANT_TOKENS')), port=args.port)
+            raw_publish = os.environ.get('PUBLISHER_PUBLISH_TOKENS')
+            enabled = os.environ.get('PUBLISHER_ALLOW_REMOTE_APPROVAL') == '1'
+            if enabled and not raw_publish:
+                raise ValueError("Faltan los tokens separados de aprobación remota.")
+            publish_tokens = parse_tokens(raw_publish) if enabled else None
+            serve(q, root, parse_tokens(os.environ.get('PUBLISHER_TENANT_TOKENS')),
+                  port=args.port, publisher_tokens=publish_tokens)
         elif args.action == 'work':
             if not args.live:
                 emit({'live': False, 'approved': [j for j in q.list(t) if j['state'] == 'approved']})

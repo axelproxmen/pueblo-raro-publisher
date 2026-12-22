@@ -3,6 +3,17 @@ pueblo-demo-data/
 .env
 .env.*
 *.sqlite3*
+*.sqlite*
+*.db
+*.db-*
+private/
+manifests/
+media/
+credentials*.json
+token*.json
+*.pem
+*.key
+MAPA-PARA-CODEX.md
 __pycache__/
 .venv/
 *.py[cod]

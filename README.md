@@ -1,5 +1,7 @@
 # Pueblo Raro Publisher
 
+Leé la [activación privada y el cambio de carpeta de datos](ACTIVACION.md) y la [auditoría de la versión 0.5](AUDITORIA.md). TikTok se prepara para Studio.
+
 Prototipo de publicación con revisión humana: **MP4 validado → borrador → aprobación → trabajador de YouTube → estado verificable**. Abierto para que cualquier creador pueda instalarlo contra su propio canal. Los perfiles se aprovisionan por operador: esta versión no es un servicio multiusuario público gestionado.
 
 | Función | Estado |
@@ -7,7 +9,7 @@ Prototipo de publicación con revisión humana: **MP4 validado → borrador → 
 | Registrar MP4 vertical/cuadrado con audio y preparar título, descripción y destino | Implementada |
 | Aprobar un lote, cancelar antes del envío, impedir duplicados en el mismo canal | Implementada |
 | YouTube privado y programación pública via API oficial | Adaptador implementado; prueba real requiere OAuth, no probado contra tu cuenta |
-| MCP local | Lista y consulta la cola; no puede aprobar, publicar ni ver secretos |
+| MCP local | Consulta, borradores y vista previa. Aprobación opcional con permiso separado |
 | Instalación como plugin remoto de ChatGPT | Pendiente de hospedaje HTTPS y OAuth para ChatGPT; no expongas el servidor local a internet |
 | Instagram | Adaptador de Reels v0.2, probado de forma simulada; requiere permisos de Meta y almacenamiento privado. Ver [Instagram](INSTAGRAM.md). |
 | Facebook | Adaptador de Reels v0.3 con MP4 local y cola aprobada; requiere token de página. Ver [Facebook](FACEBOOK.md). |
@@ -18,6 +20,7 @@ Prototipo de publicación con revisión humana: **MP4 validado → borrador → 
 Python 3.11+ y FFmpeg/ffprobe en PATH. En Windows usá `py -3` si `python` no está disponible.
 
 ```powershell
+python -m pip install -e ".[mcp,oauth,instagram]"
 python -m unittest discover -s tests -v
 python -m publisher --help
 ffmpeg -f lavfi -i color=c=0x433277:s=360x640:r=30 -f lavfi -i anullsrc=r=48000:cl=mono -t 2 -c:v libx264 -c:a aac demo.mp4

@@ -164,7 +164,7 @@ class FacebookPublisher:
             raise FacebookError("No se pudo leer el archivo de video local.", video_id=video_id) from None
         return video_id
 
-    def finish(self, video_id, *, page_id, title, description):
+    def finish(self, video_id, *, page_id, title, description, in_window=None):
         """Send a single publish request; a successful request is not verification."""
         video_id = _id(video_id)
         try:
@@ -176,6 +176,8 @@ class FacebookPublisher:
             except UnicodeError:
                 raise FacebookError("Título o descripción de Facebook inválidos.") from None
             self._ensure_page(page_id)
+            if in_window is not None and not in_window():
+                raise ValueError("Fuera de la ventana aprobada.")
             data = self._call("POST", "me/video_reels", {
                 "upload_phase": "finish", "video_id": video_id, "video_state": "PUBLISHED",
                 "title": title, "description": description,

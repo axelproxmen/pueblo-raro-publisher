@@ -7,7 +7,7 @@ from pathlib import Path
 from .assets import asset_path, file_id
 from .queue import Queue
 from .oauth import credential_path
-from .youtube import YouTubePublisher, refresh_access_token
+from .youtube import CHANNEL, YouTubePublisher, refresh_access_token
 
 
 def make_queue(root):
@@ -43,6 +43,7 @@ def run_one(queue, root, tenant, provider):
             raise ValueError("El archivo cambió desde que se aprobó.")
         vid = provider.upload(p, title=job['title'], description=job['description'],
                               channel_id=job['channel_id'], publish_at=job['publish_at'], synthetic=True)
+        queue.checkpoint(tenant, job["id"], remote_id=vid)
         assert_matches(job, provider.inspect(vid))
     except Exception as exc:
         vid = vid or getattr(exc, "video_id", None)
@@ -54,6 +55,8 @@ def run_one(queue, root, tenant, provider):
 
 class RefreshingYouTube:
     def __init__(self, parts, channel=None):
+        if not isinstance(channel, str) or not CHANNEL.fullmatch(channel):
+            raise ValueError("Falta un ID de canal autorizado válido.")
         self.parts = parts
         self.channel = channel
         self.refresh_at = 0

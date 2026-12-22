@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from .assets import TENANT
+from .assets import default_data, TENANT
 from .youtube import OAUTH_SCOPES, YouTubePublisher
 
 
@@ -19,10 +19,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('client_json', help='JSON de aplicación de escritorio de Google Cloud.')
     p.add_argument('--channel', required=True, help='ID UC... del canal que se permite usar.')
-    p.add_argument('--data', default=os.environ.get('PUBLISHER_DATA', '.publisher-data'))
+    p.add_argument('--data', default=default_data())
     p.add_argument('--tenant', default=os.environ.get('PUBLISHER_TENANT', 'demo'))
     a = p.parse_args()
-    dest = credential_path(a.data, a.tenant)
+    dest = credential_path(Path(a.data).expanduser().resolve(), a.tenant)
     if dest.exists():
         p.error('Ya hay una cuenta para este perfil; no la voy a reemplazar.')
     src = json.loads(Path(a.client_json).read_text(encoding='utf-8'))

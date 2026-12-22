@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from .assets import TENANT, asset_path
 from .queue import QueueConflict
+from . import control
 
 
 def parse_tokens(value):
@@ -18,7 +19,12 @@ def parse_tokens(value):
     return tokens
 
 
-def serve(queue, root, tokens, port=8787):
+def serve(queue, root, tokens, port=8787, publisher_tokens=None):
+    approved = publisher_tokens or {}
+    if not approved.keys() <= tokens.keys() or set(approved.values()) & set(tokens.values()):
+        raise ValueError("Los permisos de publicación requieren tokens separados para perfiles existentes.")
+    by_platform = control.queues(root)
+    by_platform["youtube"] = queue
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -37,19 +43,70 @@ def serve(queue, root, tokens, port=8787):
             self.end_headers()
             self.wfile.write(raw)
 
-        def tenant(self):
+        def identity(self):
             auth = self.headers.get('Authorization', '')
-            if not auth.startswith('Bearer '):
-                return None
+            if not auth.startswith('Bearer ') or len(auth) > 512:
+                return None, False
             value = auth[7:].encode('utf-8')
-            return next((name for name, token in tokens.items() if compare_digest(value, token.encode())), None)
+            for mapping, can_publish in ((tokens, False), (approved, True)):
+                for name, token in mapping.items():
+                    if compare_digest(value, token.encode()):
+                        return name, can_publish
+            return None, False
+
+        def read_body(self):
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 262144 or self.headers.get_content_type() != 'application/json':
+                raise ValueError("Esperaba un objeto JSON.")
+            return json.loads(self.rfile.read(size))
+
+        def run_v2(self, tenant, can_publish, method, path):
+            if method == "GET" and path == "/v2/platforms":
+                return self.reply(200, control.readiness(root, tenant))
+            if method == "GET" and path == "/v2/numbered-batch":
+                return self.reply(200, control.numbered_manifest(root, tenant))
+            parts = path.split("/")
+            if len(parts) < 4 or parts[2] not in by_platform:
+                return self.reply(404, {"error":"No encontrado."})
+            platform = parts[2]
+            q = by_platform[platform]
+            if method == "GET" and parts[3:] == ["jobs"]:
+                return self.reply(200, q.list(tenant))
+            if method == "GET" and len(parts) == 5 and parts[3] == "jobs":
+                return self.reply(200, q.get(tenant, parts[4]))
+            if method == "POST" and parts[3:] == ["draft"]:
+                draft = self.read_body()
+                return self.reply(201, control.prepare(root, tenant, platform, q, [draft])[0])
+            if method == "POST" and parts[3:] == ["drafts"]:
+                data = self.read_body()
+                keys = {"asset_ids","titles","descriptions","destination_id","start","interval_minutes"}
+                if not isinstance(data, dict) or set(data) != keys:
+                    raise ValueError("Campos del lote inválidos.")
+                entries = control.spaced_entries(data["asset_ids"],data["titles"],data["descriptions"],
+                          data["destination_id"],data["start"],data["interval_minutes"])
+                return self.reply(201, control.prepare(root,tenant,platform,q,entries))
+            if method == "POST" and parts[3:] == ["preview"]:
+                data = self.read_body()
+                if not isinstance(data, dict) or set(data) != {"job_ids"}:
+                    raise ValueError("Campos de vista previa inválidos.")
+                return self.reply(200, control.preview(tenant,platform,q,data["job_ids"]))
+            if method == "POST" and parts[3:] == ["approve"]:
+                if not can_publish:
+                    return self.reply(403, {"error":"La aprobación remota no está habilitada para esta conexión."})
+                data = self.read_body()
+                if not isinstance(data, dict) or set(data) != {"job_ids","review_id"}:
+                    raise ValueError("Campos de aprobación inválidos.")
+                return self.reply(200, control.approve(tenant,platform,q,data["job_ids"],data["review_id"]))
+            return self.reply(404, {"error":"No encontrado."})
 
         def run_api(self, method):
-            tenant = self.tenant()
+            tenant, can_publish = self.identity()
             if not tenant:
                 return self.reply(401, {'error': 'No autorizado.'})
             path = urlsplit(self.path).path
             try:
+                if path.startswith('/v2/'):
+                    return self.run_v2(tenant, can_publish, method, path)
                 if method == 'GET' and path == '/v1/jobs':
                     return self.reply(200, queue.list(tenant))
                 if method == 'GET' and path.startswith('/v1/jobs/'):

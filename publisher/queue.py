@@ -144,32 +144,49 @@ class Queue:
         publish_at: str | None = None,
         private: bool = True,
     ) -> dict:
+        return self.create_many(tenant, [dict(asset_id=asset_id, title=title,
+            description=description, channel_id=channel_id, publish_at=publish_at, private=private)])[0]
+
+    def _validate_destination(self, channel_id, private, publish_at):
+        return None
+
+    def create_many(self, tenant: str, entries: list[dict]) -> list[dict]:
+        """Validate and insert the entire batch in one queue transaction."""
         tenant = _ident(tenant, "tenant")
-        asset_id = _ident(asset_id, "asset_id")
-        channel_id = _ident(channel_id, "channel_id")
-        title, description = _metadata(title, description)
-        when = _timestamp(publish_at)
-        if type(private) is not bool:
-            raise ValueError("private must be a boolean")
-        if private != (when is None):
-            raise ValueError("private uploads have no schedule; public uploads require a schedule")
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 100:
+            raise ValueError("expected 1 to 100 drafts")
+        validated = []
+        for entry in entries:
+            known = {"asset_id", "title", "description", "channel_id", "publish_at", "private"}
+            if not isinstance(entry, dict) or set(entry) != known:
+                raise ValueError("invalid draft fields")
+            asset_id = _ident(entry["asset_id"], "asset_id")
+            channel_id = _ident(entry["channel_id"], "channel_id")
+            title, description = _metadata(entry["title"], entry["description"])
+            when = _timestamp(entry["publish_at"])
+            private = entry["private"]
+            if type(private) is not bool or private != (when is None):
+                raise ValueError("private uploads have no schedule; public uploads require a schedule")
+            self._validate_destination(channel_id, private, when)
+            validated.append((asset_id, title, description, channel_id, when, private))
         with self._write() as conn:
-            now, job_id = _now(), uuid4().hex
-            if when is not None and when <= now:
+            now = _now()
+            if any(e[4] is not None and e[4] <= now for e in validated):
                 raise ValueError("publish_at must be in the future")
+            ids = [uuid4().hex for _ in validated]
             try:
-                conn.execute(
+                conn.executemany(
                     """INSERT INTO publisher_jobs
                     (id, tenant, asset_id, title, description, channel_id, publish_at, private, state,
                     created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)""",
-                    (job_id, tenant, asset_id, title, description, channel_id, when, private, now, now),
+                    [(job_id, tenant, *item, now, now) for job_id, item in zip(ids, validated)],
                 )
             except sqlite3.IntegrityError as ex:
                 if ex.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                     raise
                 raise QueueConflict("asset already has a job for this channel") from None
-            return self._get(conn, tenant, job_id)
+            return [self._get(conn, tenant, job_id) for job_id in ids]
 
     def list(self, tenant: str) -> list[dict]:
         _ident(tenant, "tenant")
@@ -231,7 +248,7 @@ class Queue:
             )
             row = conn.execute(
                 """SELECT id FROM publisher_jobs WHERE tenant=? AND state='approved'
-                ORDER BY approved_at, created_at, id LIMIT 1""",
+                ORDER BY publish_at IS NULL, publish_at, approved_at, created_at, id LIMIT 1""",
                 (tenant,),
             ).fetchone()
             if row is None:
@@ -242,6 +259,25 @@ class Queue:
                 (now, tenant, row["id"]),
             )
             return self._get(conn, tenant, row["id"])
+
+    def checkpoint(self, tenant, job_id, *, remote_id=None, container_id=None):
+        """Keep recovery evidence without releasing the claim or confirming success."""
+        if (remote_id is None) == (container_id is None):
+            raise ValueError("Expected one provider identifier")
+        if container_id is not None:
+            if not isinstance(container_id, str) or not re.fullmatch("[0-9]{1,32}", container_id):
+                raise ValueError("Invalid container ID")
+            detail = "Contenedor: " + container_id
+        else:
+            _ident(remote_id, "remote_id")
+            detail = None
+        with self._write() as conn:
+            job = self._get(conn, tenant, job_id)
+            if job["state"] != "uploading" or job["remote_id"] is not None:
+                raise QueueConflict("Expected a claimed upload without a remote ID")
+            conn.execute("""UPDATE publisher_jobs SET remote_id=?, detail=COALESCE(?,detail),
+                            updated_at=? WHERE tenant=? AND id=?""",
+                         (remote_id, detail, _now(), tenant, job_id))
 
     def finish(
         self,
@@ -264,6 +300,11 @@ class Queue:
             job = self._get(conn, tenant, job_id)
             if job["state"] != "uploading":
                 raise QueueConflict("only an uploading job can be finished")
+            if job["remote_id"] and remote_id not in (None, job["remote_id"]):
+                raise QueueConflict("Remote ID changed")
+            remote_id = remote_id or job["remote_id"]
+            if state == "needs_review" and detail is None:
+                detail = job["detail"]
             if state != "needs_review" and (state == "uploaded_private") != job["private"]:
                 raise QueueConflict("target state does not match approved privacy")
             conn.execute(
