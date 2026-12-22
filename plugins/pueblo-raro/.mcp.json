@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "pueblo_raro_local": {
+      "command": "py",
+      "args": ["-3", "-P", "-m", "publisher.extension"],
+      "startup_timeout_sec": 35,
+      "tool_timeout_sec": 360,
+      "tools": {
+        "publish_campaign": {"approval_mode": "prompt"},
+        "connect_account": {"approval_mode": "prompt"}
+      }
+    }
+  }
+}

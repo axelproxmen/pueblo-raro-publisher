@@ -1,0 +1,12 @@
+{
+  "name": "pueblo-raro",
+  "interface": {"displayName": "Pueblo Raro"},
+  "plugins": [
+    {
+      "name": "pueblo-raro",
+      "source": {"source": "local", "path": "./plugins/pueblo-raro"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Productivity"
+    }
+  ]
+}

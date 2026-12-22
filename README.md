@@ -1,6 +1,6 @@
 # Pueblo Raro Publisher
 
-**Para usar Jarvis en Windows abrí [INICIAR JARVIS.cmd](INICIAR%20JARVIS.cmd).** Seguí [la guía de conexión y primera prueba](JARVIS.md). En este modo el complemento puede solicitar la conexión de cuentas y, si lo habilitás expresamente, iniciar los envíos de la campaña confirmada. El antiguo lanzador de borradores tiene otro conjunto de herramientas.
+**Usá la extensión local de Codex con `$pueblo-raro`.** Podés gestionar videos desde el chat sin abrir un panel, un servidor HTTP de Publisher ni un túnel de OpenAI. Seguí [la guía de instalación y uso](EXTENSION.md). Las instrucciones del panel y del túnel más abajo corresponden a una modalidad alternativa.
 
 Leé la [activación privada y el cambio de carpeta de datos](ACTIVACION.md) y la [auditoría de la versión 0.5](AUDITORIA.md). TikTok se prepara para Studio.
 

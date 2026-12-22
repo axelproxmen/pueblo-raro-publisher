@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pueblo Raro"
+  short_description: "Prepará y publicá videos desde el chat"
+  default_prompt: "Usá $pueblo-raro para mostrar mi lote sin publicar nada."

@@ -1,0 +1,23 @@
+{
+  "name": "pueblo-raro",
+  "version": "0.6.0",
+  "description": "Prepará, revisá y publicá videos en YouTube, Instagram y Facebook desde el chat.",
+  "author": {"name": "Pueblo Raro"},
+  "repository": "https://github.com/axelproxmen/pueblo-raro-publisher",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Pueblo Raro",
+    "shortDescription": "Videos y campañas desde el chat",
+    "longDescription": "Conectá cuentas, organizá MP4 locales y revisá horarios y textos antes de autorizar envíos.",
+    "developerName": "Pueblo Raro",
+    "category": "Productivity",
+    "brandColor": "#126555",
+    "defaultPrompt": [
+      "Mostrame los videos registrados y el estado de mis cuentas.",
+      "Conectá mi canal de YouTube.",
+      "Prepará una campaña cada 30 minutos sin publicar todavía."
+    ]
+  }
+}
