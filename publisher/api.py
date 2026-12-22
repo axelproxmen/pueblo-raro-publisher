@@ -19,7 +19,7 @@ def parse_tokens(value):
     return tokens
 
 
-def serve(queue, root, tokens, port=8787, publisher_tokens=None):
+def make_server(queue, root, tokens, port=8787, publisher_tokens=None):
     approved = publisher_tokens or {}
     if not approved.keys() <= tokens.keys() or set(approved.values()) & set(tokens.values()):
         raise ValueError("Los permisos de publicación requieren tokens separados para perfiles existentes.")
@@ -136,5 +136,9 @@ def serve(queue, root, tokens, port=8787, publisher_tokens=None):
         def do_POST(self):
             self.run_api('POST')
 
-    with ThreadingHTTPServer(('127.0.0.1', port), Handler) as srv:
+    return ThreadingHTTPServer(('127.0.0.1', port), Handler)
+
+
+def serve(queue, root, tokens, port=8787, publisher_tokens=None):
+    with make_server(queue, root, tokens, port, publisher_tokens) as srv:
         srv.serve_forever()

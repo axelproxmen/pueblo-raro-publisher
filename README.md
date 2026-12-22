@@ -13,7 +13,7 @@ Prototipo de publicación con revisión humana: **MP4 validado → borrador → 
 | Instalación como plugin remoto de ChatGPT | Pendiente de hospedaje HTTPS y OAuth para ChatGPT; no expongas el servidor local a internet |
 | Instagram | Adaptador de Reels v0.2, probado de forma simulada; requiere permisos de Meta y almacenamiento privado. Ver [Instagram](INSTAGRAM.md). |
 | Facebook | Adaptador de Reels v0.3 con MP4 local y cola aprobada; requiere token de página. Ver [Facebook](FACEBOOK.md). |
-| TikTok | Manual en v0.1; Direct Post de una app pública requiere revisión y consentimiento del creador |
+| TikTok | [Entrega al editor por API](TIKTOK.md) con aprobación y finalización en TikTok. Studio disponible como alternativa manual |
 
 ## Probar sin tocar redes
 

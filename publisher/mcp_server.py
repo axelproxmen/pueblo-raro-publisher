@@ -161,8 +161,8 @@ def build_server(api: PublisherApi | None = None, *, enable_batch=False, enable_
         writes = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True)
 
         def section(platform):
-            if platform not in PLATFORMS:
-                raise PublisherApiError("Usá YouTube, Instagram o Facebook. TikTok se termina en Studio.")
+            if platform not in PLATFORMS + ("tiktok_inbox",):
+                raise PublisherApiError("Usá youtube, instagram, facebook o tiktok_inbox.")
             return "/v2/" + platform
 
         @server.tool(annotations=hints)
@@ -181,9 +181,18 @@ def build_server(api: PublisherApi | None = None, *, enable_batch=False, enable_
             return [_job_summary(x) for x in service._get(section(platform)+"/jobs")]
 
         @server.tool(annotations=writes)
+        def prepare_tiktok_inbox(asset_id: str, open_id: str, title: str, caption: str = "") -> dict:
+            """Prepara un MP4 para el editor de TikTok. Texto local. Tras aprobar y transferir, abrí la notificación para publicar."""
+            return _job_summary(service.request("/v2/tiktok_inbox/draft", dict(
+                asset_id=asset_id, title=title, description=caption, channel_id=open_id,
+                publish_at=None, private=True)))
+
+        @server.tool(annotations=writes)
         def create_draft(platform: str, asset_id: str, destination_id: str, private: bool,
                          title: str, description: str = "", publish_at: str | None = None) -> dict:
             """Registra un borrador; no sube el archivo ni autoriza publicar."""
+            if platform == "tiktok_inbox":
+                raise PublisherApiError("Usá prepare_tiktok_inbox.")
             return _job_summary(service.request(section(platform)+"/draft",dict(
                     asset_id=asset_id, title=title, description=description,
                     channel_id=destination_id, publish_at=publish_at, private=private)))

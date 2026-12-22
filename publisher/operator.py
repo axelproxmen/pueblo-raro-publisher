@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 from threading import Event, Lock
-from . import control
+from . import control, tiktok
 from .assets import default_data, TENANT, stage
 from .facebook import FacebookPublisher
 from .facebook_cli import run_one as run_facebook
@@ -44,7 +44,10 @@ def detect(root, tenant, network):
         if str(provider.page()["id"]) != wanted:
             raise ValueError("Facebook: la credencial no coincide con la página autorizada.")
         return wanted, provider, run_facebook, None
-    raise ValueError("TikTok no se publica automáticamente.")
+    if network == "tiktok_inbox":
+        provider = tiktok.TikTokInbox(os.getenv("PUBLISHER_TT_TOKEN"), os.getenv("PUBLISHER_TT_OPEN_ID", ""))
+        return provider.verify(), provider, tiktok.run_one, None
+    raise ValueError("Destino inválido.")
 
 
 def main():
@@ -56,9 +59,15 @@ def main():
     upload.add_argument("folder",type=Path)
     upload.add_argument("--count",type=int,required=True)
     check=sub.add_parser("check")
-    check.add_argument("--verify",choices=control.NETWORKS,nargs="+")
+    check.add_argument("--verify",choices=control.DESTINATIONS,nargs="+")
+    for action in ("preview", "approve"):
+        review = sub.add_parser(action)
+        review.add_argument("platform", choices=control.DESTINATIONS)
+        review.add_argument("ids", nargs="+")
+        if action == "approve":
+            review.add_argument("--review-id", required=True)
     work=sub.add_parser("work")
-    work.add_argument("--platforms",choices=control.NETWORKS,nargs="+",required=True)
+    work.add_argument("--platforms",choices=control.DESTINATIONS,nargs="+",required=True)
     work.add_argument("--live",action="store_true")
     work.add_argument("--watch",action="store_true")
     a=p.parse_args()
@@ -95,6 +104,16 @@ def main():
                 statuses[network].update(identity_verified=False,detail="La plataforma no confirmó la identidad configurada.")
         emit(statuses)
         return int(any(statuses[n].get("identity_verified") is False for n in a.verify or ()))
+    if a.action in ("preview", "approve"):
+        queue = control.QUEUE_FACTORIES[a.platform](root)
+        try:
+            if a.action == "preview":
+                emit(control.preview(tenant, a.platform, queue, a.ids))
+            else:
+                emit(control.approve(tenant, a.platform, queue, a.ids, a.review_id))
+            return 0
+        except (ValueError, KeyError):
+            p.error("Revisá los IDs, el horario y la vista previa.")
     names=list(dict.fromkeys(a.platforms))
     if not a.live:
         emit({p:{"live":False,"approved":[j for j in control.QUEUE_FACTORIES[p](root).list(tenant) if j["state"]=="approved"]} for p in names})

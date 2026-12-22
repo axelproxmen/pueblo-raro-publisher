@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -18,6 +19,7 @@ from publisher.control import numbered_manifest, preview, spaced_entries
 from publisher.mcp_server import PublisherApi, PublisherApiError
 from publisher.queue import QueueConflict
 from publisher.service import make_queue
+from publisher import control, operator, tiktok
 
 
 class BatchFlow(unittest.TestCase):
@@ -101,6 +103,105 @@ class BatchFlow(unittest.TestCase):
                         self.assertTrue(all(x.get("remote_id") is None for x in approved))
                         self.assertEqual(PublisherApi(self.base,"o"*40)._get("/v2/"+platform+"/jobs"),[])
             return None
+        asyncio.run(run())
+
+    def test_bridge_to_four_offline_workers(self):
+        root = self.root / "bridge"
+        tenant = "owner"
+        asset = stage(root, tenant, self.root / "1.mp4")
+        numbered_manifest(root, tenant, [asset])
+        due = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(microsecond=0)
+        destinations = {"youtube": "UC"+"A"*22, "instagram": "123", "facebook": "456", "tiktok_inbox": "creator"}
+
+        async def run():
+            params = StdioServerParameters(command=sys.executable, args=["-m", "publisher.bridge"],
+                env={"PUBLISHER_DATA": str(root), "PUBLISHER_TENANT": tenant,
+                     "PUBLISHER_ALLOW_REMOTE_APPROVAL": "1"})
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    tools = {t.name for t in (await session.list_tools()).tools}
+                    self.assertNotIn("approve_schedule", tools)
+                    self.assertIn("prepare_tiktok_inbox", tools)
+
+                    async def call(name, **args):
+                        reply = await session.call_tool(name, args)
+                        self.assertFalse(reply.isError, str(reply.content))
+                        if reply.structuredContent is None:
+                            return json.loads(reply.content[0].text)
+                        return reply.structuredContent.get("result", reply.structuredContent)
+
+                    self.assertEqual((await call("list_numbered_batch"))[0]["asset_id"], asset)
+                    for network, dest in destinations.items():
+                        if network == "tiktok_inbox":
+                            draft = await call("prepare_tiktok_inbox", asset_id=asset, open_id=dest, title="Clip")
+                        else:
+                            draft = await call("create_draft", platform=network, destination_id=dest,
+                                               asset_id=asset, title="Clip", private=False, publish_at=due.isoformat())
+                        ids = [draft["id"]]
+                        review = await call("preview_schedule", platform=network, job_ids=ids)
+                        q = control.QUEUE_FACTORIES[network](root)
+                        self.assertEqual(q.get(tenant, ids[0])["state"], "draft")
+                        control.approve(tenant, network, q, ids, review["review_id"])
+                        provider = Mock()
+                        provider.account.return_value = provider.page.return_value = {"id": dest}
+                        if network == "youtube":
+                            provider.upload.return_value = "abc12345678"
+                            provider.inspect.return_value = dict(channel_id=dest, privacy="private",
+                                                                 publish_at=due.isoformat(), upload_status="uploaded")
+                            result = operator.run_youtube(q, root, tenant, provider)
+                            expected = "scheduled"
+                        elif network == "facebook":
+                            provider.upload_local.return_value = "11"
+                            provider.inspect.return_value = {"published": True}
+                            result = operator.run_facebook(q, root, tenant, provider, now=lambda: due)
+                            expected = "published"
+                        elif network == "instagram":
+                            provider.prepare.return_value = "12"
+                            provider.status.return_value = "FINISHED"
+                            provider.publish.return_value = "13"
+                            provider.inspect.return_value = dict(id="13", media_product_type="REELS",
+                                                                 permalink="https://www.instagram.com/reel/test/")
+                            result = operator.run_instagram(q, root, tenant, provider, Mock(), now=lambda: due)
+                            expected = "published"
+                        else:
+                            provider.verify.return_value = dest
+                            def transfer(stream, size, checkpoint):
+                                checkpoint("v_inbox_file~v2.123")
+                                return "SEND_TO_USER_INBOX"
+                            provider.transfer.side_effect = transfer
+                            result = tiktok.run_one(q, root, tenant, provider)
+                            expected = "inbox_delivered"
+                        self.assertEqual(result["state"], expected)
+                        jobs = await call("list_platform_jobs", platform=network)
+                        self.assertEqual(jobs[0]["state"], expected)
+                        self.assertEqual(jobs[0]["remote_id"], result["remote_id"])
+        asyncio.run(run())
+
+    def test_explicit_approval_bridge(self):
+        root = self.root / "approval"
+        asset = stage(root, "demo", self.root / "1.mp4")
+        async def run():
+            params = StdioServerParameters(command=sys.executable,
+                args=["-m", "publisher.bridge", "--allow-approval"],
+                env={"PUBLISHER_DATA": str(root), "PUBLISHER_TENANT": "demo"})
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    result = await session.call_tool("prepare_tiktok_inbox",
+                        {"asset_id": asset, "open_id": "creator", "title": "Clip"})
+                    self.assertFalse(result.isError)
+                    queue = tiktok.InboxQueue(root)
+                    key = queue.list("demo")[0]["id"]
+                    args = {"platform":"tiktok_inbox", "job_ids":[key]}
+                    preview = await session.call_tool("preview_schedule", args)
+                    review = preview.structuredContent or json.loads(preview.content[0].text)
+                    bad = await session.call_tool("approve_schedule", dict(args, review_id="0"*64))
+                    self.assertTrue(bad.isError)
+                    self.assertEqual(queue.get("demo", key)["state"], "draft")
+                    good = await session.call_tool("approve_schedule", dict(args, review_id=review["review_id"]))
+                    self.assertFalse(good.isError)
+                    self.assertEqual(queue.get("demo", key)["state"], "approved")
         asyncio.run(run())
 
     def test_invalid_interval_or_mixed_batch_rolls_back(self):

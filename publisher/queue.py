@@ -89,13 +89,19 @@ CREATE INDEX IF NOT EXISTS publisher_jobs_by_tenant
 class Queue:
     """SQLite queue with explicit transitions and one transaction per operation."""
 
+    schema = _SCHEMA
+    success_states = ("uploaded_private", "scheduled")
+
+    def validate_remote(self, value):
+        _ident(value, "remote_id")
+
     def __init__(self, db_path: str | Path):
         self.db_path = str(db_path)
         if self.db_path in {"", ":memory:"}:
             raise ValueError("queue requires a durable database path")
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(_SCHEMA)
+            conn.executescript(self.schema)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -269,7 +275,7 @@ class Queue:
                 raise ValueError("Invalid container ID")
             detail = "Contenedor: " + container_id
         else:
-            _ident(remote_id, "remote_id")
+            self.validate_remote(remote_id)
             detail = None
         with self._write() as conn:
             job = self._get(conn, tenant, job_id)
@@ -288,10 +294,10 @@ class Queue:
         remote_id: str | None = None,
         detail: str | None = None,
     ) -> dict:
-        if state not in ("uploaded_private", "scheduled", "needs_review"):
+        if state != "needs_review" and state not in self.success_states:
             raise ValueError("invalid target state")
         if remote_id is not None:
-            _ident(remote_id, "remote_id")
+            self.validate_remote(remote_id)
         if state != "needs_review" and remote_id is None:
             raise ValueError("successful uploads require a remote id")
         if detail is not None and (not isinstance(detail, str) or len(detail) > 1024):
@@ -305,7 +311,7 @@ class Queue:
             remote_id = remote_id or job["remote_id"]
             if state == "needs_review" and detail is None:
                 detail = job["detail"]
-            if state != "needs_review" and (state == "uploaded_private") != job["private"]:
+            if state in ("uploaded_private", "scheduled") and (state == "uploaded_private") != job["private"]:
                 raise QueueConflict("target state does not match approved privacy")
             conn.execute(
                 """UPDATE publisher_jobs SET state=?, updated_at=?, remote_id=?, detail=?

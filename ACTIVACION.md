@@ -18,6 +18,18 @@ El instalador crea o reutiliza `.venv`, instala el proyecto editable con los tre
 
 **Si venís de 0.5**, la carpeta predeterminada de Windows cambió de `.publisher-data` a `%LOCALAPPDATA%\PuebloRaroPublisher`. No se trasladan datos automáticamente. Si usabas la anterior, fijá `PUBLISHER_DATA` a su ruta absoluta y revisá la cola antes de registrar videos de nuevo. Para moverla, detené primero el servicio y los trabajadores y conservá juntos bases, medios, manifiestos y credenciales fuera del proyecto.
 
+## Conexión rápida con ChatGPT en Windows
+
+El acceso directo `CONECTAR CHATGPT.cmd` usa el perfil `pueblo-raro` si no definiste otro. Abre el túnel existente con la cola persistente y permite consultas, borradores y vistas previas. Cada instancia de `publisher.bridge` usa un puerto aleatorio de loopback con un token efímero. No hace falta arrancar el servidor por separado. No inicies dos clientes para el mismo túnel.
+
+1. En este equipo ya se preparó el cliente. Para instalarlo en otro Windows x64, extraé el ZIP de [OpenAI tunnel-client v0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23) en `%LOCALAPPDATA%\PuebloRaroPublisher\tools\v0.0.23` y definí `CONTROL_PLANE_TUNNEL_ID`. El lanzador verifica el SHA-256 del ejecutable de esa versión.
+2. Usá `.\.venv\Scripts\python.exe -m publisher.connect --check` para comprobar cliente e ID sin abrir el túnel. Al abrir el acceso directo, ingresá la clave restringida de ejecución de Tunnels solo en el indicador oculto de la terminal. Mantenela abierta. Refrescá las herramientas del complemento en ChatGPT. Comprobá que aparecen `platform_status`, `list_numbered_batch` y `prepare_tiktok_inbox`. Si solo aparecen tres herramientas seguís viendo la demo anterior.
+3. Registrá los archivos con el comando de la sección 3. Pedile a ChatGPT que liste el lote y muestre el plan antes de aprobar. Los archivos se leen desde el registro local. El túnel transporta identificadores y metadatos.
+4. Para aprobar desde la terminal usá `publisher.operator preview RED ID1 ID2` y luego `publisher.operator approve RED ID1 ID2 --review-id REVISION` con el mismo Python, perfil y orden. Para delegar la aprobación en ChatGPT de forma expresa, cerrá el acceso directo y ejecutá `.\.venv\Scripts\python.exe -m publisher.connect --allow-approval` con el perfil configurado. Confirmá en la terminal y refrescá las herramientas. Este modo genera una segunda credencial de aprobación. Habilitalo solo para un complemento privado del titular.
+5. La aprobación permite que un trabajador activo procese el trabajo. El túnel no inicia trabajadores. Revisá todos los aprobados del perfil antes de habilitar una red. El modo continuo puede consumir también aprobaciones nuevas. Para TikTok leé [el flujo de entrega al editor](TIKTOK.md).
+
+La configuración manual de servidor y cliente de la sección 3 es una alternativa al acceso directo.
+
 ## 2. Conectar las cuentas
 
 - **YouTube:** seguir la sección de Google OAuth del README. El titular inicia sesión y autoriza el canal correcto. Verificá el ID correcto en YouTube Studio antes de copiarlo. El worker sí usa `videos.insert` para programar; mantiene el video privado antes de `publishAt`.

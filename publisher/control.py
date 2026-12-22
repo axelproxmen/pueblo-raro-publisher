@@ -16,13 +16,15 @@ from .instagram_cli import InstagramQueue
 from .queue import QueueConflict, _ident
 from .service import make_queue
 from .youtube import CHANNEL
+from .tiktok import InboxQueue
 
 NETWORKS = ("youtube", "instagram", "facebook")
 ALL_NETWORKS = NETWORKS + ("tiktok",)
+DESTINATIONS = NETWORKS + ("tiktok_inbox",)
 BATCH_MAX = 30
 
 
-QUEUE_FACTORIES = {"youtube": make_queue, "instagram": InstagramQueue, "facebook": FacebookQueue}
+QUEUE_FACTORIES = {"youtube": make_queue, "instagram": InstagramQueue, "facebook": FacebookQueue, "tiktok_inbox": InboxQueue}
 
 
 def queues(root):
@@ -38,7 +40,7 @@ def limits(platform):
 
 
 def prepare(root, tenant, platform, queue, entries):
-    if platform not in NETWORKS or not isinstance(entries, list) or not 1 <= len(entries) <= BATCH_MAX:
+    if platform not in DESTINATIONS or not isinstance(entries, list) or not 1 <= len(entries) <= BATCH_MAX:
         raise ValueError("Elegí de 1 a 30 videos y una red que admita programación.")
     for e in entries:
         if not isinstance(e, dict) or "asset_id" not in e:
@@ -83,7 +85,7 @@ def spaced_entries(asset_ids, titles, descriptions, destination, start, minutes=
 
 def preview(tenant, platform, queue, job_ids):
     _ident(tenant, "tenant")
-    if platform not in NETWORKS or not isinstance(job_ids, list) or not 1 <= len(job_ids) <= BATCH_MAX:
+    if platform not in DESTINATIONS or not isinstance(job_ids, list) or not 1 <= len(job_ids) <= BATCH_MAX:
         raise ValueError("Se requiere una lista de 1 a 30 IDs.")
     if any(not isinstance(k, str) for k in job_ids) or len(set(job_ids)) != len(job_ids):
         raise ValueError("Los IDs tienen que ser distintos.")
@@ -101,7 +103,10 @@ def preview(tenant, platform, queue, job_ids):
         rows.append({k:job[k] for k in keys})
     digest = sha256(json.dumps([tenant,platform,rows], ensure_ascii=False,
                               sort_keys=True,separators=(",",":")).encode()).hexdigest()
-    return {"platform":platform,"review_id":digest,"jobs":rows}
+    result = {"platform":platform,"review_id":digest,"jobs":rows}
+    if platform == "tiktok_inbox":
+        result["action"] = "Solo entrega al editor. El texto es local. Abrí la notificación para completar la publicación."
+    return result
 
 
 def approve(tenant, platform, queue, job_ids, review_id):
@@ -121,7 +126,10 @@ def readiness(root, tenant):
         "instagram": all(os.environ.get(k) for k in ("PUBLISHER_IG_ACCESS_TOKEN","PUBLISHER_IG_ACCOUNT_ID","PUBLISHER_IG_S3_BUCKET")),
         "facebook": all(os.environ.get(k) for k in ("PUBLISHER_FB_PAGE_TOKEN","PUBLISHER_FB_PAGE_ID")),
     }
-    return {p: dict(limits(p), configuration_present=configs[p], live_verified=False) for p in NETWORKS} | {"tiktok":limits("tiktok")}
+    return {p: dict(limits(p), configuration_present=configs[p], live_verified=False) for p in NETWORKS} | {
+        "tiktok": limits("tiktok"),
+        "tiktok_inbox": {"mode": "upload_only", "approval_required": True, "live_verified": False,
+                         "configuration_present": all(os.getenv(k) for k in ("PUBLISHER_TT_TOKEN","PUBLISHER_TT_OPEN_ID"))}}
 
 
 def numbered_manifest(root, tenant, asset_ids=None):

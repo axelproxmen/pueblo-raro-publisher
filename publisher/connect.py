@@ -1,0 +1,62 @@
+"""Interactive Windows launcher for a private OpenAI Secure MCP Tunnel."""
+import argparse
+from getpass import getpass, GetPassWarning
+from hashlib import file_digest
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import warnings
+
+from .assets import default_data, TENANT
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--allow-approval", action="store_true")
+    args = parser.parse_args()
+    folder = Path(os.environ["LOCALAPPDATA"]) / "PuebloRaroPublisher" / "tools" / "v0.0.23"
+    client = folder / "tunnel-client.exe"
+    if not client.is_file():
+        parser.error("Instalá el cliente oficial como se indica en ACTIVACION.md.")
+    with client.open("rb") as stream:
+        if file_digest(stream, "sha256").hexdigest() != "c1a06b0ee0f6f5c50eef66069d97a1936188420717f20f9461e39d5f127932a4":
+            parser.error("El cliente de túnel no coincide con la versión verificada.")
+    tunnel = os.getenv("CONTROL_PLANE_TUNNEL_ID")
+    config = folder / "tunnel-id.txt"
+    if not tunnel and config.is_file():
+        tunnel = config.read_text("ascii").strip()
+    if not tunnel or not re.fullmatch(r"tunnel_[A-Za-z0-9_-]+", tunnel):
+        parser.error("Configurá CONTROL_PLANE_TUNNEL_ID.")
+    tenant = os.getenv("PUBLISHER_TENANT", "demo")
+    if not TENANT.fullmatch(tenant):
+        parser.error("Perfil inválido.")
+    root = Path(default_data()).expanduser().resolve()
+    print(f"Perfil {tenant}. Aprobación remota {'habilitada' if args.allow_approval else 'desactivada'}.")
+    if args.check:
+        print("Cliente e ID de túnel presentes. Sin conexión externa.")
+        return 0
+    if not sys.stdin.isatty():
+        parser.error("Abrí una terminal interactiva.")
+    if args.allow_approval and input("Para permitir aprobaciones desde ChatGPT escribí APROBAR: ") != "APROBAR":
+        return 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", GetPassWarning)
+        key = getpass("Clave restringida de ejecución de Tunnels (oculta, no se guarda): ").strip()
+    if not key.startswith("sk-") or key.startswith("sk-admin-") or any(c.isspace() for c in key):
+        parser.error("Usá una clave restringida de ejecución.")
+    env = {k:v for k,v in os.environ.items() if k.upper() in {
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATH", "TEMP", "TMP", "PATHEXT"}}
+    env.update(CONTROL_PLANE_API_KEY=key, PUBLISHER_DATA=str(root), PUBLISHER_TENANT=tenant)
+    command = [Path(sys.executable).as_posix(), "-m", "publisher.bridge"]
+    if args.allow_approval:
+        command.append("--allow-approval")
+    return subprocess.call([str(client), "run", "--control-plane.tunnel-id", tunnel,
+                            "--mcp.command", subprocess.list2cmdline(command),
+                            "--health.listen-addr", "127.0.0.1:0"], env=env)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
