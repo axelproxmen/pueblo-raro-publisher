@@ -12,11 +12,57 @@ import warnings
 from .assets import default_data, TENANT
 
 
+def credential(target, *, save=None, remove=False):
+    import win32cred
+    import pywintypes
+    try:
+        if remove:
+            win32cred.CredDelete(target, win32cred.CRED_TYPE_GENERIC, 0)
+        elif save is not None:
+            win32cred.CredWrite(dict(Type=win32cred.CRED_TYPE_GENERIC, TargetName=target,
+                                    UserName="tunnel-client", CredentialBlob=save,
+                                    Persist=win32cred.CRED_PERSIST_LOCAL_MACHINE), 0)
+        else:
+            return win32cred.CredRead(target, win32cred.CRED_TYPE_GENERIC, 0)["CredentialBlob"].decode("utf-16-le")
+    except pywintypes.error as exc:
+        if exc.winerror != 1168 or save is not None:
+            raise SystemExit("No se pudo acceder al Administrador de credenciales.") from None
+
+
+def startup(tenant, root, *, remove=False):
+    from win32com.client import Dispatch
+    shell = Dispatch("WScript.Shell")
+    link = Path(shell.SpecialFolders("Startup")) / f"Pueblo Raro MCP - {tenant}.lnk"
+    if remove:
+        link.unlink(missing_ok=True)
+        return
+    shortcut = shell.CreateShortcut(str(link))
+    shortcut.TargetPath = sys.executable
+    shortcut.WorkingDirectory = str(Path(__file__).resolve().parent.parent)
+    shortcut.Arguments = subprocess.list2cmdline(
+        ["-m", "publisher.connect", "--automatic", "--tenant", tenant, "--data", str(root)])
+    shortcut.WindowStyle = 7
+    shortcut.Save()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--allow-approval", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    for name in ("check", "allow-approval", "setup", "automatic", "disable"):
+        modes.add_argument("--" + name, action="store_true")
+    parser.add_argument("--tenant", default=os.getenv("PUBLISHER_TENANT", "demo"))
+    parser.add_argument("--data", default=default_data())
     args = parser.parse_args()
+    tenant = args.tenant
+    if not TENANT.fullmatch(tenant):
+        parser.error("Perfil inválido.")
+    root = Path(args.data).expanduser().resolve()
+    target = f"PuebloRaroPublisher/Tunnels/{tenant}"
+    if args.disable:
+        startup(tenant, root, remove=True)
+        credential(target, remove=True)
+        print("Inicio automático y credencial local eliminados. Cerrá el túnel si está abierto.")
+        return 0
     folder = Path(os.environ["LOCALAPPDATA"]) / "PuebloRaroPublisher" / "tools" / "v0.0.23"
     client = folder / "tunnel-client.exe"
     if not client.is_file():
@@ -30,23 +76,32 @@ def main():
         tunnel = config.read_text("ascii").strip()
     if not tunnel or not re.fullmatch(r"tunnel_[A-Za-z0-9_-]+", tunnel):
         parser.error("Configurá CONTROL_PLANE_TUNNEL_ID.")
-    tenant = os.getenv("PUBLISHER_TENANT", "demo")
-    if not TENANT.fullmatch(tenant):
-        parser.error("Perfil inválido.")
-    root = Path(default_data()).expanduser().resolve()
     print(f"Perfil {tenant}. Aprobación remota {'habilitada' if args.allow_approval else 'desactivada'}.")
     if args.check:
         print("Cliente e ID de túnel presentes. Sin conexión externa.")
         return 0
-    if not sys.stdin.isatty():
+    if not args.automatic and not sys.stdin.isatty():
         parser.error("Abrí una terminal interactiva.")
     if args.allow_approval and input("Para permitir aprobaciones desde ChatGPT escribí APROBAR: ") != "APROBAR":
         return 1
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", GetPassWarning)
-        key = getpass("Clave restringida de ejecución de Tunnels (oculta, no se guarda): ").strip()
+    if args.setup:
+        print("Windows guardará la clave para este usuario e iniciará el túnel al iniciar sesión.")
+        print("Se reemplazará la clave local de este perfil si existe. No se activan trabajadores.")
+        if input("Escribí GUARDAR para continuar: ") != "GUARDAR":
+            return 1
+    key = None if args.setup else credential(target)
+    if args.automatic and not key:
+        parser.error("Falta la credencial local del túnel.")
+    if not key:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", GetPassWarning)
+            key = getpass("Clave de ejecución de Tunnels (oculta): ").strip()
     if not key.startswith("sk-") or key.startswith("sk-admin-") or any(c.isspace() for c in key):
         parser.error("Usá una clave restringida de ejecución.")
+    if args.setup:
+        credential(target, save=key)
+        startup(tenant, root)
+        print("Inicio automático configurado. Iniciando el cliente de túnel.")
     env = {k:v for k,v in os.environ.items() if k.upper() in {
         "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATH", "TEMP", "TMP", "PATHEXT"}}
     env.update(CONTROL_PLANE_API_KEY=key, PUBLISHER_DATA=str(root), PUBLISHER_TENANT=tenant)

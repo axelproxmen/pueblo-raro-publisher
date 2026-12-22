@@ -12,7 +12,7 @@ license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.29,<2"]
+mcp = ["mcp>=1.29,<2", "pywin32>=306; sys_platform == 'win32'"]
 oauth = ["google-auth-oauthlib>=1.2,<2"]
 instagram = ["boto3>=1.35,<2"]
 

@@ -20,6 +20,10 @@ El instalador crea o reutiliza `.venv`, instala el proyecto editable con los tre
 
 ## Conexión rápida con ChatGPT en Windows
 
+Para iniciar el túnel al entrar en Windows, cerrá cualquier cliente anterior y ejecutá `AUTOMATIZAR CHATGPT.cmd` una vez. Usá una [clave de ejecución restringida](https://platform.openai.com/api-keys) con permisos **Tunnels Read y Use** en la organización del túnel. Confirmá con `GUARDAR` e ingresala en la terminal. Se guarda en el Administrador de credenciales de tu usuario de Windows. El acceso directo de Inicio guarda el perfil y la ruta, sin la clave. Si la clave vence, repetí la configuración. No muevas la carpeta del proyecto sin volver a configurar el acceso directo.
+
+El inicio automático permite preparar borradores y consultar la cola. No habilita aprobaciones ni arranca trabajadores. Para quitarlo, cerrá el cliente y ejecutá `.\.venv\Scripts\python.exe -m publisher.connect --tenant pueblo-raro --disable`. Esto elimina el acceso directo y la copia local de la clave. La revocación se realiza por separado en OpenAI Platform.
+
 El acceso directo `CONECTAR CHATGPT.cmd` usa el perfil `pueblo-raro` si no definiste otro. Abre el túnel existente con la cola persistente y permite consultas, borradores y vistas previas. Cada instancia de `publisher.bridge` usa un puerto aleatorio de loopback con un token efímero. No hace falta arrancar el servidor por separado. No inicies dos clientes para el mismo túnel.
 
 1. En este equipo ya se preparó el cliente. Para instalarlo en otro Windows x64, extraé el ZIP de [OpenAI tunnel-client v0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23) en `%LOCALAPPDATA%\PuebloRaroPublisher\tools\v0.0.23` y definí `CONTROL_PLANE_TUNNEL_ID`. El lanzador verifica el SHA-256 del ejecutable de esa versión.
